@@ -14,6 +14,8 @@
 		AC0000000000000000000005 /* FaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000005 /* FaceView.swift */; };
 		AC0000000000000000000006 /* FaceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000006 /* FaceWindow.swift */; };
 		AC0000000000000000000007 /* MirrorDockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000007 /* MirrorDockView.swift */; };
+		AC000000000000000000000D /* SpringAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB000000000000000000000D /* SpringAxis.swift */; };
+		AC000000000000000000000C /* StatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB000000000000000000000C /* StatusView.swift */; };
 		AC0000000000000000000008 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000008 /* main.swift */; };
 		AC0000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB000000000000000000000B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -27,6 +29,8 @@
 		AB0000000000000000000005 /* FaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceView.swift; sourceTree = "<group>"; };
 		AB0000000000000000000006 /* FaceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceWindow.swift; sourceTree = "<group>"; };
 		AB0000000000000000000007 /* MirrorDockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorDockView.swift; sourceTree = "<group>"; };
+		AB000000000000000000000D /* SpringAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpringAxis.swift; sourceTree = "<group>"; };
+		AB000000000000000000000C /* StatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusView.swift; sourceTree = "<group>"; };
 		AB0000000000000000000008 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		AB0000000000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AB000000000000000000000A /* LookNice.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LookNice.entitlements; sourceTree = "<group>"; };
@@ -72,6 +76,8 @@
 				AB0000000000000000000005 /* FaceView.swift */,
 				AB0000000000000000000006 /* FaceWindow.swift */,
 				AB0000000000000000000007 /* MirrorDockView.swift */,
+				AB000000000000000000000D /* SpringAxis.swift */,
+				AB000000000000000000000C /* StatusView.swift */,
 				AB000000000000000000000B /* Assets.xcassets */,
 				AB0000000000000000000009 /* Info.plist */,
 			);
@@ -156,6 +162,8 @@
 				AC0000000000000000000005 /* FaceView.swift in Sources */,
 				AC0000000000000000000006 /* FaceWindow.swift in Sources */,
 				AC0000000000000000000007 /* MirrorDockView.swift in Sources */,
+				AC000000000000000000000D /* SpringAxis.swift in Sources */,
+				AC000000000000000000000C /* StatusView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

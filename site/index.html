@@ -3,965 +3,146 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%80%3C/text%3E%3C/svg%3E">
-<meta name="theme-color" content="#EAF0E9">
-<title>LookNice — The Meeting Tool for Narcissists™!</title>
-<meta name="description" content="A tiny free Mac app that parks a mirror right under your webcam.">
+<title>LookNice: a mirror under your webcam</title>
+<meta name="description" content="A tiny Mac app that puts your own picture right under your webcam, so looking at yourself reads as eye contact.">
+<link rel="canonical" href="https://look-nice.vercel.app/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#F3F6F1">
 
-<meta property="og:title" content="LookNice — The Meeting Tool for Narcissists™!">
-<meta property="og:description" content="A tiny free Mac app that parks a mirror right under your webcam.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="LookNice">
+<meta property="og:url" content="https://look-nice.vercel.app/">
+<meta property="og:title" content="LookNice: a mirror under your webcam">
+<meta property="og:description" content="A tiny Mac app that puts your own picture right under your webcam, so looking at yourself reads as eye contact.">
 <meta property="og:image" content="https://look-nice.vercel.app/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The LookNice app icon: a pair of eyes">
-<meta name="twitter:image" content="https://look-nice.vercel.app/og.jpg">
-<meta property="og:site_name" content="LookNice">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="LookNice — The Meeting Tool for Narcissists™!">
-<meta name="twitter:description" content="A tiny free Mac app that parks a mirror right under your webcam.">
 
-<link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<!-- No crossorigin here: it must match the plain <script> below, or the
-     browser treats them as different requests and downloads three twice. -->
-<link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&family=DM+Mono:wght@400;500&display=swap">
-
-<style>
-  /* São Torpes by Pedro Miguel Xarepe — behance.net/gallery/147152797
-     Subset to Latin-1 + common punctuation and converted to woff2 (47 KB otf
-     -> 10 KB). Headline only; body copy stays on Bricolage. */
-  @font-face {
-    font-family: "Sao Torpes";
-    src: url("saotorpes.woff2") format("woff2");
-    font-weight: 400;
-    font-display: swap;
-  }
-</style>
-<style>
-  :root {
-    --paper: #EAF0E9;
-    --ink:   #101614;
-    --ink-2: #57665F;
-    --ink-3: #646F69;
-    --iris:  #0E725A;
-    --link:  #0E725A;
-    --night: #081712;
-    --n-1:   #E8F0EC;
-    --n-2:   #93AFA5;
-    --n-3:   #5E7A70;
-    --n-acc: #76C2C8;
-    --disp:  "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --show:  "Sao Torpes", "Bricolage Grotesque", Impact, sans-serif;
-    --mono:  "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-
-  * { box-sizing: border-box; }
-
-  html, body { height: 100%; }
-
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font-family: var(--disp);
-    font-size: 16px;
-    line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-  }
-
-  a { color: var(--link); }
-  a:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 4px; }
-
-  /* The hero is its own stacking context so the eyes and the sticker scroll
-     away with it instead of hanging over the section below. */
-  /* Short of a full viewport on purpose: the torn edge shows at the
-     bottom of the first screen and asks to be scrolled. */
-  .hero { position: relative; min-height: 93vh; }
-
-  /* The eyes own the right half and bleed off the edge. */
-  #eyes {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 52vw;
-    height: 100%;
-    display: block;
-    z-index: 0;
-    pointer-events: none;
-  }
-
-  .page {
-    position: relative;
-    z-index: 1;
-    min-height: 93vh;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 34px;
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 72px 40px;
-  }
-  .col { max-width: 30ch; display: flex; flex-direction: column; gap: 30px; align-items: flex-start; }
-
-  .mark {
-    display: flex; align-items: center; gap: 9px;
-    font-family: var(--mono);
-    font-size: 13px;
-    letter-spacing: 0.06em;
-    color: var(--ink-2);
-  }
-  .mark span { font-size: 16px; line-height: 1; }
-
-  h1 {
-    margin: 0;
-    font-family: var(--show);
-    font-weight: 400;      /* the face ships in one weight */
-    letter-spacing: -0.012em;
-    line-height: 0.92;
-  }
-  h1 .a { display: block; font-size: clamp(40px, 6.6vw, 82px); }
-  h1 .b { display: block; font-size: clamp(27px, 4.3vw, 53px); color: var(--ink-2); letter-spacing: -0.024em; }
-  h1 .c { display: block; font-size: clamp(20px, 2.9vw, 36px); color: var(--ink-3); letter-spacing: -0.018em; }
-
-  .what { margin: 0; font-size: clamp(16.5px, 1.6vw, 18.5px); color: var(--ink-2); max-width: 34ch; }
-
-  .dl {
-    display: inline-flex; align-items: center; gap: 11px;
-    background: var(--ink); color: var(--paper);
-    padding: 15px 30px; border-radius: 999px;
-    font-weight: 700; font-size: 16.5px; text-decoration: none;
-    min-height: 52px;
-    transition: transform .14s ease, background .14s ease;
-  }
-  .dl:hover { background: var(--link); color: #fff; transform: translateY(-1px); }
-  .dl:active { transform: translateY(0); }
-
-  .meta {
-    font-family: var(--mono); font-size: 12px; color: var(--ink-3);
-    display: flex; flex-direction: column; gap: 4px;
-    margin-top: -18px;
-  }
-  .meta a { color: var(--ink-3); }
-
-
-  /* Sticker. Sits above the eyes (z 0) and the copy (z 1) so it can overlap
-     the pair without the copy being covered. */
-  .sticker {
-    position: absolute;
-    right: 46vw;
-    top: 7vh;
-    z-index: 2;
-    width: clamp(160px, 15.5vw, 218px);
-    aspect-ratio: 1;
-    display: grid;
-    place-items: center;
-    transform: rotate(8deg);
-    pointer-events: none;
-    animation: slap .46s cubic-bezier(.2, .8, .2, 1) .95s both;
-  }
-  /* Lands a beat after the page settles, so it reads as slapped on rather
-     than as part of the layout. */
-  @keyframes slap {
-    0%   { opacity: 0; transform: rotate(-24deg) scale(2.5); }
-    55%  { opacity: 1; transform: rotate(11deg) scale(.9); }
-    75%  { transform: rotate(6.5deg) scale(1.06); }
-    100% { opacity: 1; transform: rotate(8deg) scale(1); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .sticker { animation: none; }
-  }
-  .sticker svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .sticker span {
-    position: relative;
-    display: block;
-    width: 82%;
-    text-align: center;
-    color: #101614;
-    line-height: 1.12;
-    font-size: clamp(11.5px, 1.1vw, 14.5px);
-    font-weight: 500;
-    letter-spacing: 0.005em;
-  }
-  .sticker b {
-    display: block;
-    font-weight: 800;
-    font-size: 1.5em;
-    letter-spacing: -0.02em;
-    margin-top: 2px;
-  }
-  .sticker sup { font-size: 0.5em; vertical-align: super; font-weight: 600; }
-
-
-  /* ---------- Features ---------- */
-
-  /* The scroll payoff: the page changes register here. Full-bleed dark, with
-     the laptop lit against it. */
-  .deep {
-    position: relative;
-    background: var(--night);
-    color: var(--n-1);
-    overflow: hidden;
-  }
-  /* A wash of the wallpaper's own colour, so the screen looks like it is
-     throwing light into the room. */
-  .deep::before {
-    content: "";
-    position: absolute; inset: 0;
-    background:
-      radial-gradient(58% 50% at 70% 42%, rgba(118, 194, 200, 0.28), transparent 70%),
-      radial-gradient(40% 36% at 86% 32%, rgba(124, 176, 126, 0.20), transparent 72%),
-      radial-gradient(34% 30% at 52% 88%, rgba(14, 114, 90, 0.18), transparent 72%);
-    pointer-events: none;
-  }
-  /* Torn edges. Two diagonal gradients per strip leave a downward V in each
-     tile; repeated across, that is the zigzag. Tiles are a fixed pixel size,
-     so the teeth stay the same size at every width instead of stretching. */
-  .tear {
-    position: absolute; left: 0; right: 0; height: 17px; z-index: 2;
-    --w: 38px;
-    background-image:
-      linear-gradient(to bottom right, var(--paper) 50%, transparent 50.5%),
-      linear-gradient(to bottom left,  var(--paper) 50%, transparent 50.5%);
-    background-size: var(--w) 100%;
-    background-repeat: repeat-x;
-    pointer-events: none;
-  }
-  .tear.top { top: 0; }
-  .tear.bot { bottom: 0; transform: scaleY(-1); }
-
-  .feat {
-    position: relative;
-    z-index: 1;
-    max-width: 1560px;
-    margin: 0 auto;
-    padding: 15vh 40px 13vh;
-    display: grid;
-    /* The demo is the argument, so it takes the larger share and keeps
-       growing on wide screens; the copy is capped for line length below. */
-    grid-template-columns: minmax(0, 0.66fr) minmax(0, 1.34fr);
-    gap: clamp(32px, 5vw, 86px);
-    align-items: center;
-  }
-  /* Measure, not column width — the grid track gets wide on a big display. */
-  .feat > :first-child { max-width: 38ch; justify-self: end; }
-
-
-  /* Reveal on entry, staggered. */
-  .rev { opacity: 0; transform: translateY(16px); }
-  .rev.in {
-    opacity: 1; transform: none;
-    transition: opacity .8s cubic-bezier(.22,1,.36,1) var(--d, 0s),
-                transform .8s cubic-bezier(.22,1,.36,1) var(--d, 0s);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .rev { opacity: 1; transform: none; }
-  }
-
-  .flist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .flist button {
-    display: block; width: 100%; text-align: left;
-    font: inherit; color: var(--n-2);
-    background: none; border: 0; border-left: 2px solid transparent;
-    padding: 13px 0 13px 18px; margin: 0; cursor: pointer;
-    transition: color .28s ease, border-color .28s ease, opacity .28s ease;
-    opacity: 0.74;
-  }
-  .flist button b { display: block; color: var(--n-1); font-weight: 700; font-size: 17.5px; letter-spacing: -0.012em; }
-  .flist button i { font-style: normal; font-size: 15px; }
-  .flist li.on button { opacity: 1; border-left-color: var(--n-acc); }
-  .flist button:hover { opacity: 1; }
-  .flist button:focus-visible { outline: 2px solid var(--n-acc); outline-offset: 2px; border-radius: 3px; }
-
-  /* ---------- Laptop ---------- */
-
-  .demo { display: flex; justify-content: center; }
-  .laptop { width: 100%; max-width: 1000px; }
-
-  .lid {
-    position: relative;
-    aspect-ratio: 16 / 10.4;
-    background: linear-gradient(168deg, #39434A, #1B2227);
-    border-radius: 15px;
-    padding: 1.6%;
-    box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.85),
-                0 0 0 1px rgba(255, 255, 255, 0.06);
-  }
-  .screen {
-    position: relative;
-    width: 100%; height: 100%;
-    border-radius: 7px;
-    overflow: hidden;
-  }
-  .notch {
-    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-    width: 23%; height: 5.6%;
-    background: #1B2227;
-    border-radius: 0 0 7px 7px;
-    z-index: 4;
-  }
-  /* The lens. Sized off the notch's height so it scales with the laptop, and
-     offset left of centre the way it sits on a real MacBook — the mirror
-     docks dead centre, so a centred lens would look like its reflection. */
-  .notch::after {
-    content: "";
-    position: absolute; top: 50%; left: 34%;
-    transform: translate(-50%, -50%);
-    height: 40%; aspect-ratio: 1;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle at 36% 30%, #55666F 0%, #1A242A 48%, #05090B 100%);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06),
-                0 0 4px rgba(120, 190, 200, 0.18);
-  }
-  .deck {
-    width: 112%; margin: 0 -6%;
-    height: 14px;
-    background: linear-gradient(#C7D2DA, #93A3AE);
-    border-radius: 0 0 11px 11px;
-    clip-path: polygon(3.5% 0, 96.5% 0, 100% 100%, 0 100%);
-  }
-  .deck::after {
-    content: ""; display: block; width: 13%; height: 34%;
-    margin: 0 auto; border-radius: 0 0 6px 6px;
-    background: rgba(15, 21, 25, 0.22);
-  }
-
-  /* Desktop: wallpaper + menu bar, nothing else. */
-  .wall {
-    position: absolute; inset: 0;
-    background:
-      radial-gradient(85% 70% at 22% 12%, #76C2C8 0%, transparent 58%),
-      radial-gradient(75% 65% at 82% 26%, #7CB07E 0%, transparent 60%),
-      radial-gradient(90% 70% at 62% 88%, #0E725A 0%, transparent 62%),
-      linear-gradient(158deg, #2F7E82, #17544A 55%, #10302B);
-  }
-  .wall::after {
-    content: ""; position: absolute; inset: 0;
-    background: radial-gradient(60% 45% at 50% 4%, rgba(255,255,255,.14), transparent 70%);
-  }
-  .menubar {
-    position: absolute; top: 0; left: 0; right: 0; height: 5.6%;
-    z-index: 2;
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0 2%;
-    background: rgba(9, 14, 18, 0.34);
-    backdrop-filter: blur(6px);
-    font-size: 6px;
-  }
-  .mb { display: flex; align-items: center; gap: 6px; }
-  .mb s { display: block; width: 13px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.5); text-decoration: none; }
-  .mb s.sm { width: 8px; }
-  .mb em { font-style: normal; font-size: 7.5px; line-height: 1; filter: saturate(1.1); }
-  .mb u { display: block; width: 9px; height: 5px; border-radius: 1.5px; background: rgba(255,255,255,.55); text-decoration: none; }
-
-  /* ---------- The app ---------- */
-
-  /* .app carries the geometry; .mirror clips the feed; .dock sits outside the
-     clip so it survives eye-only mode, and stays opaque when the feed fades —
-     which is what the app itself does. */
-  .app {
-    position: absolute; top: 4.4%; left: 50%;
-    z-index: 3;
-    width: 23%; height: 33.4%;
-    transform: translateX(-50%);
-    transition: width .5s cubic-bezier(.22,1,.36,1),
-                height .5s cubic-bezier(.22,1,.36,1),
-                left .62s cubic-bezier(.3,1.35,.5,1);
-  }
-  /* Eye-only just shortens it. Docked under the notch the app keeps the
-     notch's width whatever the mode, so the width does not change here. */
-  .app.eyes { height: 9.4%; }
-  .app.grow { animation: grow .8s cubic-bezier(.22,1,.36,1) both; }
-  @keyframes grow { from { height: 0; opacity: 0; } }
-
-  .mirror {
-    position: absolute; inset: 0;
-    background: #0C1114;
-    border-radius: 0 0 9px 9px;   /* square top, round bottom — like the app */
-    overflow: hidden;
-    box-shadow: 0 10px 22px -7px rgba(0, 0, 0, 0.7),
-                inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-    transition: opacity .45s ease;
-  }
-  .app.ghost .mirror { opacity: 0.4; }
-
-  /* The capture. object-fit stops it stretching into the 3:4 box; a square
-     source is cropped left and right, so vertical position maps 1:1 to the
-     source — which is what the eye crop below relies on. */
-  .feed {
-    position: absolute; left: 50%; top: 50%;
-    width: 100%; height: auto; aspect-ratio: 3 / 4;
-    object-fit: cover; object-position: 50% 42%;
-    transform: translate(-50%, -50%) scale(1.06);
-    transition: transform .5s cubic-bezier(.22,1,.36,1), filter .28s ease;
-  }
-  .app.switching .feed { filter: blur(7px); }
-  /* Eye-only is mostly a CROP, not a zoom: the band is the notch's width, so
-     the full face width already fits. Only a little magnification, then
-     translateY(4%) to bring the eye line (at ~48% of the frame) to the centre. */
-  .app.eyes .feed { transform: translate(-50%, -50%) scale(1.3) translateY(1%); }
-
-  .dock {
-    position: absolute; left: 50%; bottom: 7%;
-    transform: translateX(-50%) translateY(5px);
-    display: flex; gap: 9px; align-items: center;
-    padding: 4px 8px; border-radius: 99px;
-    background: rgba(24, 31, 36, 0.86);
-    backdrop-filter: blur(4px);
-    opacity: 0; pointer-events: none;
-    transition: opacity .24s ease, transform .24s ease;
-  }
-  .app.hover .dock { opacity: 1; transform: translateX(-50%) translateY(0); }
-  .app.eyes .dock { bottom: auto; top: calc(100% + 5px); }
-  .dock svg { display: block; width: 11px; height: 11px; color: #fff; opacity: .82; }
-  .dock span { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; transition: background .18s ease; }
-  .dock span.hit { background: rgba(255, 255, 255, 0.26); }
-
-  /* ---------- Pointer ---------- */
-
-  .cursor {
-    position: absolute; z-index: 5;
-    left: 74%; top: 96%;
-    width: 15px; height: 15px;
-    margin: -1px 0 0 -1px;
-    opacity: 0;
-    transition: left .78s cubic-bezier(.4,0,.2,1), top .78s cubic-bezier(.4,0,.2,1), opacity .3s ease;
-    filter: drop-shadow(0 1px 2px rgba(0,0,0,.55));
-  }
-  .cursor.show { opacity: 1; }
-  .cursor svg { display: block; width: 100%; height: 100%; }
-  .cursor::after {
-    content: ""; position: absolute; left: 0; top: 0;
-    width: 17px; height: 17px; margin: -4px 0 0 -4px;
-    border-radius: 50%; border: 1.5px solid rgba(255,255,255,.9);
-    opacity: 0; transform: scale(.3);
-  }
-  .cursor.tap::after { animation: tap .45s ease-out; }
-  @keyframes tap {
-    0%   { opacity: .9; transform: scale(.3); }
-    100% { opacity: 0;  transform: scale(1.7); }
-  }
-
-
-  .foot {
-    position: relative; z-index: 1;
-    max-width: 1180px; margin: 0 auto;
-    padding: 46px 40px 54px;
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 18px; flex-wrap: wrap;
-    font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em;
-    color: var(--ink-3);
-  }
-  .foot .m { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
-  .foot nav { display: flex; gap: 20px; }
-  .foot a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid rgba(85,99,109,.32); padding-bottom: 1px; }
-  .foot a:hover { color: var(--ink); border-bottom-color: currentColor; }
-
-  @media (max-width: 860px) {
-    #eyes { position: absolute; width: 100%; height: 42vh; top: 0; right: 0; }
-    .sticker { position: absolute; width: 132px; right: 5vw; top: calc(42vh - 74px); }
-    .page { justify-content: flex-start; padding: calc(42vh + 28px) 24px 56px; gap: 28px; }
-    .col { max-width: none; }
-    .dl { width: 100%; justify-content: center; }
-    .feat { grid-template-columns: 1fr; gap: 34px; }
-    /* one column: undo the two-column measure cap and right-alignment */
-    .feat > :first-child { max-width: none; justify-self: stretch; }
-    .feat { padding: 9vh 24px 8vh; }
-    .foot { padding: 0 24px 40px; font-size: 11px; }
-    .demo { order: -1; }
-  }
-</style>
+<link rel="preload" href="bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 
-<div class="hero">
-<canvas id="eyes" aria-hidden="true"></canvas>
+<header class="wrap top">
+  <a class="brand" href="#"><img src="icon.svg" alt="" width="30" height="30">LookNice</a>
+  <nav aria-label="Main">
+    <a href="#why">How it works</a>
+    <a href="#details">Details</a>
+    <a href="privacy.html">Privacy</a>
+  </nav>
+  <a class="btn small" href="LookNice.dmg" download>Download</a>
+</header>
 
-<main class="page">
-  <div class="col">
-    <p class="mark"><span>👀</span> LookNice</p>
+<main>
+  <div class="wrap">
+    <section class="intro">
+      <h1>Look at yourself while looking like you&rsquo;re looking at them.</h1>
+      <div class="side">
+        <p>LookNice is a small mirror that sits right under your Mac&rsquo;s webcam. Check yourself all meeting long. It reads as eye contact.</p>
+        <a class="btn" href="LookNice.dmg" download>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg>
+          Download for Mac
+        </a>
+        <p class="spec">Free. macOS 12 or later. Under 1 MB.</p>
+      </div>
+    </section>
 
-    <h1>
-      <span class="a">LOOK AT YOURSELF</span>
-      <span class="b">while looking like you're</span>
-      <span class="c">looking at them</span>
-    </h1>
-
-    <p class="what">Put your face right by your webcam so you look more engaged while staring at yourself in meetings.</p>
-
-    <a class="dl" href="LookNice.dmg" download>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 3v13"/><path d="M6 12l6 6 6-6"/><path d="M4 21h16"/>
-      </svg>
-      Download for Mac
-    </a>
-
-    <p class="meta">
-      <span>Free · macOS 12+ · Under 1 MB</span>
-    </p>
-  </div>
-</main>
-
-<aside class="sticker">
-  <svg viewBox="0 0 200 200" aria-hidden="true">
-    <path d="M100.0,0.0 L112.24,14.88 L128.17,4.05 L135.73,21.77 L154.06,15.87 L156.32,35.01 L175.57,34.51 L172.35,53.5 L190.96,58.46 L182.52,75.77 L198.98,85.77 L186.0,100.0 L198.98,114.23 L182.52,124.23 L190.96,141.54 L172.35,146.5 L175.57,165.49 L156.32,164.99 L154.06,184.13 L135.73,178.23 L128.17,195.95 L112.24,185.12 L100.0,200.0 L87.76,185.12 L71.83,195.95 L64.27,178.23 L45.94,184.13 L43.68,164.99 L24.43,165.49 L27.65,146.5 L9.04,141.54 L17.48,124.23 L1.02,114.23 L14.0,100.0 L1.02,85.77 L17.48,75.77 L9.04,58.46 L27.65,53.5 L24.43,34.51 L43.68,35.01 L45.94,15.87 L64.27,21.77 L71.83,4.05 L87.76,14.88 Z" fill="#A4A600"/>
-  </svg>
-  <span>The Meeting Tool for<b>Narcissists<sup>&#8482;</sup>!</b></span>
-</aside>
-</div>
-
-<div class="deep">
-<div class="tear top" aria-hidden="true"></div>
-<div class="tear bot" aria-hidden="true"></div>
-<section class="feat" id="features">
-  <div class="rev">
-    <ul class="flist">
-      <li class="on"><button type="button" data-mode="face">
-        <b>LookNice sits right under your webcam.</b>
-        <i>Notch friendly &mdash; it grows out of the notch and hugs the top of the screen.</i>
-      </button></li>
-      <li><button type="button" data-mode="eyes">
-        <b>Eye-only mode.</b>
-        <i>Just the peepers.</i>
-      </button></li>
-      <li><button type="button" data-mode="ghost">
-        <b>Transparent mode.</b>
-        <i>Fade it down and read straight through it.</i>
-      </button></li>
-    </ul>
-  </div>
-
-  <div class="demo rev" style="--d:.12s">
-    <div class="laptop">
-      <div class="lid">
-        <div class="screen">
-          <div class="wall" aria-hidden="true"></div>
-          <div class="menubar" aria-hidden="true">
-            <div class="mb"><s class="sm"></s><s></s><s class="sm"></s><s class="sm"></s></div>
-            <div class="mb"><em>&#128064;</em><u></u><u></u><s class="sm"></s></div>
-          </div>
-          <div class="notch" aria-hidden="true"></div>
-
-          <div class="app" id="app" role="img" aria-label="LookNice docked below the notch, cycling through face, eye-only and transparent modes">
-            <div class="mirror"><img class="feed" src="face.jpg" alt="" width="560" height="560" loading="lazy" decoding="async"></div>
-            <div class="dock" aria-hidden="true">
-              <span data-btn="face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a5.5 5.5 0 0 1 11 0"/></svg></span>
-              <span data-btn="eyes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.1 12c1.4-3 2.7-4.5 4.2-4.5S9.1 9 10.5 12c-1.4 3-2.7 4.5-4.2 4.5S3.5 15 2.1 12Z"/><path d="M13.5 12c1.4-3 2.7-4.5 4.2-4.5S20.5 9 21.9 12c-1.4 3-2.7 4.5-4.2 4.5S14.9 15 13.5 12Z"/><circle cx="6.3" cy="12" r="1.45" fill="currentColor" stroke="none"/><circle cx="17.7" cy="12" r="1.45" fill="currentColor" stroke="none"/></svg></span>
-              <span data-btn="ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></span>
+    <section aria-label="Interactive demo">
+      <div class="stage">
+        <div class="lid">
+          <div class="screen" id="screen">
+            <div class="menubar" aria-hidden="true">
+              <div><b>Meeting</b><span>File</span><span>Edit</span><span>View</span></div>
+              <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="6.8" cy="12" rx="4.6" ry="6.4"/><ellipse cx="17.2" cy="12" rx="4.6" ry="6.4"/><circle cx="6" cy="12.6" r="2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12.6" r="2" fill="currentColor" stroke="none"/></svg><span>9:41</span></div>
             </div>
-          </div>
-
-          <div class="cursor" id="cursor" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M5 2.5 19.5 12 12.8 13.3 9.6 20 5 2.5Z" fill="#fff" stroke="#11171B" stroke-width="1.3" stroke-linejoin="round"/></svg>
+            <div class="call" aria-hidden="true"><header><i></i><i></i><i></i></header><div class="tiles"><span style="--c:#2C4A48"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#7FB3AE"/></svg></span><span style="--c:#3B4530"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#A3B283"/></svg></span><span style="--c:#29424F"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#86AFC2"/></svg></span><span style="--c:#35403B"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#93A89D"/></svg></span><span style="--c:#234B40"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#73B39B"/></svg></span><span style="--c:#3F3F35"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c12 0 20 9 20 22S61 62 50 62 30 49 30 36s8-22 20-22ZM8 104c2-24 18-34 42-34s40 10 42 34Z" fill="#B3AE8B"/></svg></span></div></div>
+            <div class="app" id="app" data-crop="face">
+              <div class="mirror"><div class="feed"><img src="face.jpg" alt="A smiling man in the LookNice mirror, directly under the webcam" width="560" height="560" draggable="false"></div>
+                <div class="dock" aria-hidden="true">
+                  <button type="button" tabindex="-1" data-set="face" title="Full face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a5.5 5.5 0 0 1 11 0"/></svg></button>
+                  <button type="button" tabindex="-1" data-set="eyes" title="Eyes only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="6.8" cy="12" rx="4.6" ry="6.4"/><ellipse cx="17.2" cy="12" rx="4.6" ry="6.4"/><circle cx="6" cy="12.6" r="2" fill="currentColor" stroke="none"/><circle cx="16.4" cy="12.6" r="2" fill="currentColor" stroke="none"/></svg></button>
+                  <hr>
+                  <button type="button" tabindex="-1" data-set="clear" title="Transparent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <div class="notch" aria-hidden="true"></div>
           </div>
         </div>
       </div>
-      <div class="deck"></div>
-    </div>
+
+      <fieldset class="modes" aria-label="Mirror mode">
+        <label><input type="radio" name="mode" value="face" checked><b>Full face</b><span>Docked under the notch, at the notch&rsquo;s exact width.</span></label>
+        <label><input type="radio" name="mode" value="eyes"><b>Eyes only</b><span>A slim band, for when a whole face is too much face.</span></label>
+        <label><input type="radio" name="mode" value="clear"><b>Transparent</b><span>Faded down, so you can read what&rsquo;s behind it.</span></label>
+      </fieldset>
+      <p class="hint">Go on, drag the mirror. It works like the real one.</p>
+    </section>
+
+    <section class="band" id="why">
+      <div class="lead">
+        <h2>You were going to look at yourself anyway</h2>
+        <p>Everyone does. The trouble is that your picture is somewhere down the screen, so that&rsquo;s where your eyes go. LookNice moves it to the one spot where looking at it looks like listening.</p>
+      </div>
+      <div class="gaze">
+        <figure>
+          <svg viewBox="59 19 362 353" role="img" aria-label="Eyes looking down and to the side">
+        <rect x="60" y="20" width="360" height="226" rx="14" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/>
+        <rect x="94" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="94" y="170" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="194" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="194" y="170" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="294" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="294" y="170" width="92" height="58" rx="6" fill="#8A6A2F"/><path d="M340 180a9 10 0 1 1 0 20a9 10 0 1 1 0-20ZM320 228c1-14 8-20 20-20s19 6 20 20Z" fill="#fff" opacity=".92"/>
+        <circle cx="240" cy="33" r="4.5" fill="#101614"/>
+        <ellipse cx="202" cy="330" rx="33" ry="40" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/><circle cx="211" cy="345" r="16.5" fill="#132632"/><circle cx="205" cy="339" r="5" fill="#fff"/><ellipse cx="278" cy="330" rx="33" ry="40" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/><circle cx="287" cy="345" r="16.5" fill="#132632"/><circle cx="281" cy="339" r="5" fill="#fff"/>
+      </svg>
+          <figcaption><b>Without LookNice</b>Your picture is in the corner. So are your eyes.</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="59 19 362 353" role="img" aria-label="Eyes looking straight at you">
+        <rect x="60" y="20" width="360" height="226" rx="14" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/>
+        <rect x="94" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="94" y="170" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="194" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="194" y="170" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="294" y="104" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="294" y="170" width="92" height="58" rx="6" fill="#DCE5DB"/><rect x="206" y="42" width="68" height="50" rx="8" fill="#0E725A"/><path d="M240 52a8 9 0 1 1 0 18a8 9 0 1 1 0-18ZM223 92c1-12 7-17 17-17s16 5 17 17Z" fill="#fff" opacity=".92"/>
+        <circle cx="240" cy="33" r="4.5" fill="#101614"/>
+        <ellipse cx="202" cy="330" rx="33" ry="40" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/><circle cx="202" cy="329" r="16.5" fill="#132632"/><circle cx="196" cy="323" r="5" fill="#fff"/><ellipse cx="278" cy="330" rx="33" ry="40" fill="#fff" stroke="#C6D2C6" stroke-width="1.5"/><circle cx="278" cy="329" r="16.5" fill="#132632"/><circle cx="272" cy="323" r="5" fill="#fff"/>
+      </svg>
+          <figcaption><b>With LookNice</b>Your picture is by the camera. You look delighted to be here.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="details">
+      <div class="lead"><h2>Small, quiet and out of the way</h2></div>
+      <dl class="facts">
+        <div><dt>At home under the notch</dt><dd>It grows out of the notch like part of the hardware. No notch? It hugs the top of any screen, wherever you drag it.</dd></div>
+        <div><dt>Follows your desk</dt><dd>Plug in an external display or webcam and LookNice moves over to it. Unplug, and it comes home.</dd></div>
+        <div><dt>Off means off</dt><dd>It lives in the menu bar. Hide the mirror and the camera stops completely.</dd></div>
+        <div><dt>Nothing leaves your Mac</dt><dd>LookNice has no network permission at all. Nothing is recorded, saved or sent. <a href="privacy.html">Read the privacy policy</a></dd></div>
+      </dl>
+    </section>
   </div>
-</section>
 
+  <section class="end">
+    <div class="wrap">
+      <div class="lead">
+        <h2>The meeting tool for narcissists</h2>
+        <p>Free for Mac. Open the download, drag LookNice into Applications, and allow the camera.</p>
+        <a class="btn light" href="LookNice.dmg" download>Download for Mac</a>
+      </div>
+      <svg class="eyes" id="eyes" viewBox="0 0 200 116" aria-hidden="true">
+        <g class="lids">
+          <ellipse cx="51" cy="58" rx="45" ry="54" fill="#FCFDFE"/><ellipse cx="149" cy="58" rx="45" ry="54" fill="#FCFDFE"/>
+          <g class="pupil"><circle cx="51" cy="58" r="22" fill="#0E725A"/><circle cx="51" cy="58" r="12" fill="#081712"/><circle cx="43" cy="50" r="6" fill="#fff"/></g>
+          <g class="pupil"><circle cx="149" cy="58" r="22" fill="#0E725A"/><circle cx="149" cy="58" r="12" fill="#081712"/><circle cx="141" cy="50" r="6" fill="#fff"/></g>
+        </g>
+      </svg>
+    </div>
+  </section>
+</main>
 
-</div>
-
-<footer class="foot">
-  <span class="m"><span aria-hidden="true">👀</span> LookNice</span>
-  <nav>
-    <a href="privacy.html">Privacy</a>
-    <a href="LookNice.dmg" download>Download</a>
-  </nav>
+<footer class="wrap foot">
   <span>&copy; 2026 BobCo. All rights reserved.</span>
+  <a href="privacy.html">Privacy</a>
+  <a href="LookNice.dmg" download>Download</a>
 </footer>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-(function () {
-  var canvas = document.getElementById('eyes');
-  if (!canvas || typeof THREE === 'undefined') return;
-
-  var scene = new THREE.Scene();
-  // Orthographic: a perspective lens this wide stretches spheres near the
-  // edges into eggs, and these need to stay round to read as 👀.
-  // Half-extents of the pair, used to frame it at any aspect. Slightly under
-  // the true width so the outer edges bleed a little past the frame.
-  var PAIR_W = 5.3, PAIR_H = 3.0;
-  var camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-  camera.position.set(0, 0, 40);
-
-  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-  scene.add(new THREE.AmbientLight(0xffffff, 0.78));
-  var key = new THREE.DirectionalLight(0xffffff, 0.62);
-  key.position.set(-5, 7, 10);
-  scene.add(key);
-  var fill = new THREE.DirectionalLight(0xbcdcd2, 0.4);
-  fill.position.set(7, -5, 6);
-  scene.add(fill);
-
-  // Iris and pupil are spherical CAPS, not flat discs: a disc sized to fit the
-  // eyeball hides inside it, and one sized to clear it floats off the surface.
-  // Built around +Y, so rotated to face +Z.
-  var gSclera = new THREE.SphereGeometry(1, 64, 48);
-
-  var gIris = new THREE.SphereGeometry(1.004, 64, 28, 0, Math.PI * 2, 0, 0.56);
-  gIris.rotateX(Math.PI / 2);
-
-  var gGlint = new THREE.SphereGeometry(0.115, 20, 20);
-
-  var mSclera = new THREE.MeshStandardMaterial({ color: 0xfdfefe, roughness: 0.30, metalness: 0.0 });
-  var mIris   = new THREE.MeshStandardMaterial({ color: 0x0e725a, roughness: 0.22, metalness: 0.08 });
-  var mGlint  = new THREE.MeshBasicMaterial({ color: 0xffffff });
-
-  function makeEye(scale) {
-    var g = new THREE.Group();
-
-    // Slightly taller than wide, like the emoji.
-    var sclera = new THREE.Mesh(gSclera, mSclera);
-    sclera.scale.set(0.88, 1, 0.88);
-    g.add(sclera);
-
-    g.add(new THREE.Mesh(gIris, mIris));
-
-    var glint = new THREE.Mesh(gGlint, mGlint);
-    glint.position.set(-0.21, 0.25, 0.94);
-    g.add(glint);
-
-    g.scale.setScalar(scale);
-    return g;
-  }
-
-  // One pair. The emoji has a slightly smaller left eye, so keep that.
-  var pair = new THREE.Group();
-  var left  = makeEye(2.55);
-  var right = makeEye(2.78);
-  left.position.set(-2.75, 0.18, 0);
-  right.position.set(2.75, 0, 0.3);
-  pair.add(left, right);
-  scene.add(pair);
-  var eyes = [left, right];
-
-  // FAR is a normal gaze; NEAR is close enough that aiming both eyes at the
-  // same point forces them to converge — that IS the cross-eye, no special
-  // per-eye maths needed. ~29 degrees inward at the pair's spacing.
-  var FAR = 26, NEAR = 5.0;
-  var want = new THREE.Vector3(0, 0, FAR);
-  var look = new THREE.Vector3(0, 0, FAR);
-  var pointerSeen = false;
-
-  function ndc(clientX, clientY) {
-    var r = canvas.getBoundingClientRect();
-    return {
-      x: ((clientX - r.left) / r.width) * 2 - 1,
-      y: -(((clientY - r.top) / r.height) * 2 - 1)
-    };
-  }
-
-  // How far into the gap between the eyes the pointer is, 0..1.
-  function crossing(nx, ny) {
-    var wx = nx * camera.right, wy = ny * camera.top;
-    if (Math.abs(wy) > 3.2) return 0;
-    return 1 - Math.min(1, Math.abs(wx) / 1.4);
-  }
-
-  function aim(clientX, clientY) {
-    var n = ndc(clientX, clientY);
-    want.set(n.x * 13, n.y * 8, FAR - crossing(n.x, n.y) * (FAR - NEAR));
-    pointerSeen = true;
-  }
-
-  // Which eye is under the pointer, if any. The spheres are wider than they
-  // are tall by the same 0.88 the sclera is squashed by, so test an ellipse.
-  function eyeUnder(nx, ny) {
-    for (var i = 0; i < eyes.length; i++) {
-      var e = eyes[i];
-      var c = e.position.clone().project(camera);
-      var dx = (nx - c.x) / ((e.userData.base * 0.88) / camera.right);
-      var dy = (ny - c.y) / (e.userData.base / camera.top);
-      if (dx * dx + dy * dy <= 1) return e;
-    }
-    return null;
-  }
-
-  // Listen on the window, not the canvas — it's pointer-events: none so the
-  // copy beneath it stays selectable.
-  window.addEventListener('pointermove', function (e) { aim(e.clientX, e.clientY); }, { passive: true });
-  window.addEventListener('pointerdown', function (e) {
-    aim(e.clientX, e.clientY);
-    var n = ndc(e.clientX, e.clientY);
-    var hit = eyeUnder(n.x, n.y);
-    if (hit) blink(hit, performance.now());
-  }, { passive: true });
-
-  function resize() {
-    var r = canvas.getBoundingClientRect();
-    var w = Math.round(r.width), h = Math.round(r.height);
-    if (!w || !h) return;
-    renderer.setSize(w, h, false);
-    // Frame the pair whichever way the canvas is shaped — tall and narrow
-    // beside the copy on desktop, short and wide above it on a phone.
-    var aspect = w / h;
-    var halfH = Math.max(PAIR_H, PAIR_W / aspect) * 1.06;
-    var halfW = halfH * aspect;
-    camera.left = -halfW; camera.right = halfW;
-    camera.top = halfH;   camera.bottom = -halfH;
-    camera.updateProjectionMatrix();
-  }
-  window.addEventListener('resize', resize);
-  if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
-  requestAnimationFrame(resize);
-  resize();
-
-  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var BLINK = 155;
-  eyes.forEach(function (e, i) {
-    e.userData.base = e.scale.x;
-    e.userData.next = performance.now() + 2000 + Math.random() * 4000;
-    e.userData.start = -1;
-    // Bulge: an underdamped spring, so it overshoots and settles rather than
-    // easing in. The two eyes use slightly different stiffness so the pair
-    // swells raggedly instead of in lockstep.
-    e.userData.bulge = 1;
-    e.userData.bv = 0;
-    e.userData.bk = i === 0 ? 0.15 : 0.185;
-  });
-  var bulgeTarget = 1;
-
-  function blink(e, t) {
-    if (e.userData.start >= 0) return;   // already mid-blink
-    e.userData.start = t;
-  }
-
-  // Anticipation on the download button: the eyes widen just before you commit.
-  var dl = document.querySelector('.dl');
-  if (dl && !reduced) {
-    var swell = function () { bulgeTarget = 1.08; };
-    var settle = function () { bulgeTarget = 1; };
-    dl.addEventListener('pointerenter', swell);
-    dl.addEventListener('pointerleave', settle);
-    dl.addEventListener('focus', swell);
-    dl.addEventListener('blur', settle);
-  }
-
-  // The page scrolls now, so don't keep drawing the hero once it is gone.
-  var onScreen = true;
-  if ('IntersectionObserver' in window) {
-    new IntersectionObserver(function (es) {
-      es.forEach(function (e) { onScreen = e.isIntersecting; });
-    }, { threshold: 0 }).observe(canvas);
-  }
-
-  function frame(t) {
-    if (!onScreen) { requestAnimationFrame(frame); return; }
-
-    // Before the pointer shows up (and on touch) drift on a slow figure.
-    if (!pointerSeen) {
-      want.set(Math.sin(t / 3000) * 9, Math.cos(t / 4200) * 5, 26);
-    }
-    look.lerp(want, 0.10);
-
-    for (var i = 0; i < eyes.length; i++) {
-      var e = eyes[i];
-      e.lookAt(look);
-
-      if (!reduced) {
-        var d = e.userData;
-        if (d.start < 0 && t >= d.next) d.start = t;
-
-        var squash = 1;
-        if (d.start >= 0) {
-          var p = (t - d.start) / BLINK;
-          if (p >= 1) {
-            d.start = -1;
-            // Blink together, roughly, the way a real pair does.
-            d.next = t + 2600 + Math.random() * 4200;
-          } else {
-            squash = 1 - Math.sin(p * Math.PI) * 0.93;
-          }
-        }
-
-        d.bv += (bulgeTarget - d.bulge) * d.bk;
-        d.bv *= 0.74;
-        d.bulge += d.bv;
-
-        var w = d.base * d.bulge;
-        e.scale.set(w, w * squash, w);
-      }
-    }
-
-    renderer.render(scene, camera);
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-})();
-</script>
-
-
-<script>
-(function () {
-  var app    = document.getElementById('app');
-  var cursor = document.getElementById('cursor');
-  var items  = Array.prototype.slice.call(document.querySelectorAll('.flist li'));
-  if (!app || !cursor) return;
-
-  var dockBtns = {};
-  Array.prototype.forEach.call(app.querySelectorAll('.dock span'), function (el) {
-    dockBtns[el.dataset.btn] = el;
-  });
-
-  var slow = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var timers = [], mode = 'face', ghost = false;
-
-  function at(ms, fn) { timers.push(setTimeout(fn, ms)); }
-  function clear() { timers.forEach(clearTimeout); timers = []; }
-
-  // --- primitives -----------------------------------------------------------
-
-  function move(xPct, yPct) { cursor.style.left = xPct + '%'; cursor.style.top = yPct + '%'; }
-
-  function tap(btn) {
-    cursor.classList.remove('tap');
-    void cursor.offsetWidth;          // restart the ripple
-    cursor.classList.add('tap');
-    if (btn && dockBtns[btn]) {
-      dockBtns[btn].classList.add('hit');
-      setTimeout(function () { dockBtns[btn].classList.remove('hit'); }, 220);
-    }
-  }
-
-  // The blur is the app's own trick for covering the crop settling.
-  function blurSwap(fn) {
-    app.classList.add('switching');
-    setTimeout(fn, 90);
-    setTimeout(function () { app.classList.remove('switching'); }, 380);
-  }
-
-  function setMode(next) {
-    mode = next;
-    blurSwap(function () { app.classList.toggle('eyes', mode === 'eyes'); });
-    sync();
-  }
-
-  function setGhost(on) { ghost = on; app.classList.toggle('ghost', on); sync(); }
-
-  // The feature list reflects whatever the app is doing.
-  function sync() {
-    var showing = ghost ? 'ghost' : mode;
-    items.forEach(function (li) {
-      li.classList.toggle('on', li.querySelector('button').dataset.mode === showing);
-    });
-  }
-
-  // Where each dock button sits, as a % of the screen. The dock is centred on
-  // the app, so these are offsets from its middle.
-  function dockPos(which) {
-    var r = app.querySelector('.dock').getBoundingClientRect();
-    var s = app.closest('.screen').getBoundingClientRect();
-    var b = dockBtns[which].getBoundingClientRect();
-    return {
-      x: ((b.left + b.width / 2 - s.left) / s.width) * 100,
-      y: ((b.top + b.height / 2 - s.top) / s.height) * 100
-    };
-  }
-
-  function toDock(which) { var d = dockPos(which); move(d.x, d.y); }
-
-  // --- the loop -------------------------------------------------------------
-
-  function reset() {
-    clear();
-    app.classList.remove('eyes', 'ghost', 'hover', 'switching');
-    mode = 'face'; ghost = false; sync();
-    cursor.classList.remove('show');
-    move(74, 96);
-  }
-
-  function run() {
-    reset();
-
-    //  the pointer arrives and the dock reveals on hover
-    at(700,  function () { cursor.classList.add('show'); move(58, 62); });
-    at(1500, function () { move(50, 26); });
-    at(2250, function () { app.classList.add('hover'); });
-
-    //  eye-only
-    at(2900, function () { toDock('eyes'); });
-    at(3700, function () { tap('eyes'); setMode('eyes'); });
-
-    //  transparent, on top of eye-only — the dock stays solid as the feed fades
-    at(5000, function () { toDock('ghost'); });
-    at(5700, function () { tap('ghost'); setGhost(true); });
-
-    //  back to the full face
-    at(7000, function () { toDock('face'); });
-    at(7700, function () { tap('face'); setGhost(false); setMode('face'); });
-
-    //  drag it off the notch and let it settle back
-    at(9000, function () { move(50, 14); });
-    at(9700, function () { app.classList.remove('hover'); app.style.left = '33%'; move(33, 14); });
-    at(10900, function () { app.style.left = '50%'; move(50, 14); });
-
-    //  and away
-    at(12100, function () { move(76, 92); cursor.classList.remove('show'); });
-    at(13000, run);
-  }
-
-  function stop() { clear(); }
-
-  // Let the list drive it too — a click takes over from the loop.
-  items.forEach(function (li) {
-    li.querySelector('button').addEventListener('click', function () {
-      clear();
-      cursor.classList.remove('show');
-      app.classList.add('hover');
-      var m = this.dataset.mode;
-      if (m === 'ghost') { setGhost(true); setMode('face'); }
-      else { setGhost(false); setMode(m); }
-      at(4200, run);                 // hand back to the loop after a beat
-    });
-  });
-
-  sync();
-
-  if (slow) { app.classList.remove('hover'); return; }   // static for reduced motion
-
-  if ('IntersectionObserver' in window) {
-    var started = false;
-    new IntersectionObserver(function (es) {
-      es.forEach(function (e) {
-        if (e.isIntersecting) {
-          if (!started) { started = true; app.classList.add('grow'); }
-          run();
-        } else stop();
-      });
-    }, { threshold: 0.35 }).observe(app);
-  } else run();
-})();
-</script>
-
-
-<script>
-(function () {
-  var els = document.querySelectorAll('.rev');
-  if (!els.length) return;
-  if (!('IntersectionObserver' in window)) {
-    Array.prototype.forEach.call(els, function (e) { e.classList.add('in'); });
-    return;
-  }
-  var io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (e) {
-      if (!e.isIntersecting) return;
-      e.target.classList.add('in');
-      io.unobserve(e.target);          // reveal once, not on every pass
-    });
-  }, { threshold: 0.2, rootMargin: '0px 0px -8% 0px' });
-  Array.prototype.forEach.call(els, function (e) { io.observe(e); });
-})();
-</script>
+<script src="site.js" defer></script>
 </body>
 </html>

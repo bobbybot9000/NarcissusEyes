@@ -8,17 +8,22 @@ final class FaceWindow: NSObject {
 
     private static let faceSize = NSSize(width: 140, height: 140)
     private static let eyesSize = NSSize(width: 200, height: 40)
+    /// How far the eyes-only band extends on hover to make room for the controls.
+    static let trayHeight: CGFloat = 38
 
     private let panel: NSPanel
     private let faceView: FaceView
 
-    private static let positionKey = "looknice.windowOriginX"
+    private static let centerXKey = "looknice.windowCenterX"
+    private static let legacyOriginXKey = "looknice.windowOriginX"
     private static let dockModeKey = "looknice.dockMode"
     private static let displayIDKey = "looknice.windowDisplayID"
+    private static let cropModeKey = "looknice.cropMode"
+    private static let transparentKey = "looknice.transparent"
 
-    private var currentSize = FaceWindow.faceSize
     private var preferredScreen: NSScreen?
     private var dragStartScreen: NSScreen?
+    private var dragScreenID: CGDirectDisplayID?
     private var screenParamsObserver: NSObjectProtocol?
     private var pendingRedock: DispatchWorkItem?
 
@@ -27,33 +32,37 @@ final class FaceWindow: NSObject {
     /// the built-in display, external otherwise).
     var onUserRelocatedToScreen: ((NSScreen) -> Void)?
 
-    // Drag-follow state (the "sticky" lag while actively dragging).
-    private var dragTicker: Timer?
-    private var targetX: CGFloat = 0
-    private var currentX: CGFloat = 0
-    private var currentY: CGFloat = 0
-    private var currentWidth: CGFloat = FaceWindow.faceSize.width
-    private var dockMode: DockMode = .topEdge
+    // MARK: Motion state
+    //
+    // The panel's frame is only ever written by `applyFrame()`, from these five
+    // values. The top edge is tracked rather than the origin so that height
+    // changes always grow downward out of the screen edge or the notch.
+    private var centerX = SpringAxis(0, damping: 24)
+    private var top = SpringAxis(0, damping: 24)
+    private var width = SpringAxis(FaceWindow.faceSize.width, damping: 28)
+    private var height = SpringAxis(FaceWindow.faceSize.height, damping: 28)
+    private var tray = SpringAxis(0, damping: 32)
 
-    // Settle-spring state (the organic bounce/ooze once the drag ends).
-    private var settleTicker: Timer?
-    private var settleVelocityX: CGFloat = 0
-    private var settleVelocityY: CGFloat = 0
-    private var settleVelocityWidth: CGFloat = 0
-    private var settleTargetX: CGFloat = 0
-    private var settleTargetY: CGFloat = 0
-    private var settleTargetWidth: CGFloat = 0
+    private var ticker: Timer?
+    private var isDragging = false
+    private var isHovering = false
+    /// Where the drag wants the panel's left edge, and the width it was grabbed at.
+    private var dragOriginX: CGFloat = 0
+    private var dragGrabWidth: CGFloat = 0
+    private var dockMode: DockMode = .topEdge
 
     private let tickInterval: TimeInterval = 1.0 / 60.0
     private let dragFollowFactor: CGFloat = 0.35
-    private let springStiffness: CGFloat = 300
-    private let springDamping: CGFloat = 24
     /// How far the Mirror's top sits *behind* the notch's bottom edge while docked
     /// below it. The notch is a true hardware cutout with no visible pixels, so
-    /// this overlap is invisible — it hides any seam from the notch's rounded
+    /// this overlap is invisible: it hides any seam from the notch's rounded
     /// corners not matching the Mirror's square top corners, without needing to
     /// know the notch's exact corner radius.
     private let notchOverlap: CGFloat = 5
+
+    private var modeSize: NSSize {
+        faceView.cropMode == .face ? Self.faceSize : Self.eyesSize
+    }
 
     init(cameraController: CameraController) {
         faceView = FaceView(frame: NSRect(origin: .zero, size: FaceWindow.faceSize))
@@ -65,6 +74,7 @@ final class FaceWindow: NSObject {
             defer: false
         )
         panel.isFloatingPanel = true
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isOpaque = false
@@ -88,15 +98,29 @@ final class FaceWindow: NSObject {
             self?.beginDrag()
         }
         faceView.onDragMove = { [weak self] proposedX in
-            self?.targetX = proposedX
+            self?.dragOriginX = proposedX
         }
         faceView.onDragEnd = { [weak self] in
             self?.endDrag()
         }
-        faceView.onCropModeChange = { [weak self] mode in
-            self?.applyCropMode(mode)
+
+        // Restored before the change handlers are attached, so nothing animates
+        // or gets saved back while launching.
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: Self.cropModeKey) == "eyes" { faceView.setCropMode(.eyes) }
+        faceView.setTransparent(defaults.bool(forKey: Self.transparentKey))
+
+        faceView.onCropModeChange = { [weak self] _ in
+            self?.cropModeChanged()
         }
-        positionAtTop(restoringSavedX: true)
+        faceView.onAppearanceChange = { [weak self] in
+            self?.saveAppearance()
+        }
+        faceView.onHoverChange = { [weak self] hovering in
+            self?.isHovering = hovering
+            self?.updateTray()
+        }
+        positionAtTop(restoringSaved: true)
 
         // A resolution/scale/arrangement change on the *same* display never fires
         // DeviceCoordinator's preferred-screen change, so re-dock in place here or
@@ -119,16 +143,30 @@ final class FaceWindow: NSObject {
     private func scheduleRedock() {
         pendingRedock?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.dragTicker == nil else { return }
-            self.settleTicker?.invalidate()
-            self.settleTicker = nil
-            self.positionAtTop(restoringSavedX: false)
+            guard let self, !self.isDragging else { return }
+            self.positionAtTop(restoringSaved: false)
         }
         pendingRedock = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     var isMirrorVisible: Bool { panel.isVisible }
+
+    var cropMode: CropMode {
+        get { faceView.cropMode }
+        set { faceView.setCropMode(newValue) }
+    }
+
+    var isTransparent: Bool {
+        get { faceView.isTransparent }
+        set { faceView.setTransparent(newValue) }
+    }
+
+    /// The menu shown when the Mirror is right-clicked.
+    var contextMenu: NSMenu? {
+        get { faceView.menu }
+        set { faceView.menu = newValue }
+    }
 
     func showWindow() {
         panel.orderFrontRegardless()
@@ -145,16 +183,18 @@ final class FaceWindow: NSObject {
     }
 
     func resetPosition() {
-        UserDefaults.standard.removeObject(forKey: Self.positionKey)
-        UserDefaults.standard.removeObject(forKey: Self.dockModeKey)
-        UserDefaults.standard.removeObject(forKey: Self.displayIDKey)
+        let defaults = UserDefaults.standard
+        for key in [Self.centerXKey, Self.legacyOriginXKey, Self.dockModeKey, Self.displayIDKey] {
+            defaults.removeObject(forKey: key)
+        }
         dockMode = .topEdge
-        positionAtTop(restoringSavedX: false)
+        guard let screen = currentScreen() else { return }
+        dock(near: screen.frame.midX, on: screen, animated: true)
     }
 
     /// Called by DeviceCoordinator when the preferred screen (built-in vs external
     /// display) changes. Re-docks the Mirror onto the new screen. This must force
-    /// the relocation rather than going through `resolveScreen()` — that helper
+    /// the relocation rather than going through `currentScreen()`: that helper
     /// intentionally favors the screen the panel is *already* on (so in-place
     /// operations like a crop-mode toggle don't get yanked onto a different
     /// display), but a device hot-swap is exactly the case where we *do* want to
@@ -163,7 +203,7 @@ final class FaceWindow: NSObject {
     func setPreferredScreen(_ screen: NSScreen) {
         preferredScreen = screen
         dockMode = .topEdge
-        positionAtTop(restoringSavedX: false, on: screen)
+        positionAtTop(restoringSaved: false, on: screen)
     }
 
     /// Briefly blurs the Mirror's feed to mask the visible zoom/settle jank while a
@@ -172,203 +212,195 @@ final class FaceWindow: NSObject {
         faceView.beginTransitionBlur()
     }
 
-    // MARK: - Crop mode / transparency
+    // MARK: - Appearance
 
-    private func applyCropMode(_ mode: CropMode) {
-        // A running drag/settle ticker would fight the frame animation below,
-        // both writing the panel frame at 60fps.
-        dragTicker?.invalidate()
-        dragTicker = nil
-        settleTicker?.invalidate()
-        settleTicker = nil
-
+    /// The horizontal *center* is what stays put across a crop change, not the
+    /// left edge: face and eyes are different widths, and the user anchored the
+    /// middle of the Mirror under their webcam, not its corner.
+    private func cropModeChanged() {
         faceView.beginTransitionBlur()
+        guard let screen = currentScreen() else { return }
+        dock(near: centerX.target, on: screen, animated: true)
+    }
 
-        let targetSize = mode == .face ? FaceWindow.faceSize : FaceWindow.eyesSize
-        guard targetSize != currentSize else { return }
-        // Preserve the horizontal *center*, not the left edge — face (140pt) and
-        // eyes (200pt) are different widths, so keeping the same left edge would
-        // shift the visual center sideways, drifting away from wherever the user
-        // deliberately anchored the Mirror under their webcam.
-        let centerX = currentX + currentSize.width / 2
-        currentSize = targetSize
-        let proposedX = centerX - currentSize.width / 2
+    private func updateTray() {
+        tray.aim(at: isHovering && faceView.cropMode == .eyes ? Self.trayHeight : 0)
+        animate()
+    }
 
-        guard let screen = resolveScreen() else { return }
-        let resolved = resolveDock(for: proposedX, on: screen, previousMode: dockMode)
-        dockMode = resolved.mode
-
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.32
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(NSRect(x: resolved.x, y: resolved.y, width: resolved.width, height: currentSize.height), display: true)
-        }
-        currentX = resolved.x
-        currentY = resolved.y
-        currentWidth = resolved.width
-        targetX = resolved.x
+    private func saveAppearance() {
+        let defaults = UserDefaults.standard
+        defaults.set(faceView.cropMode == .eyes ? "eyes" : "face", forKey: Self.cropModeKey)
+        defaults.set(faceView.isTransparent, forKey: Self.transparentKey)
     }
 
     // MARK: - Initial / restored positioning
 
-    private func positionAtTop(restoringSavedX: Bool) {
-        guard let screen = resolveScreen() else { return }
-        positionAtTop(restoringSavedX: restoringSavedX, on: screen)
+    private func positionAtTop(restoringSaved: Bool) {
+        guard let screen = currentScreen() else { return }
+        positionAtTop(restoringSaved: restoringSaved, on: screen)
     }
 
-    private func positionAtTop(restoringSavedX: Bool, on screen: NSScreen) {
+    private func positionAtTop(restoringSaved: Bool, on screen: NSScreen) {
+        var center = screen.frame.midX
         // Saved coordinates are only meaningful on the display they were saved
         // for; restoring them onto a different display (changed arrangement,
         // missing monitor) would land the Mirror somewhere arbitrary.
-        let savedDisplayID = UserDefaults.standard.object(forKey: Self.displayIDKey) as? UInt32
-        let savedXIsForThisScreen = savedDisplayID != nil && savedDisplayID == screen.displayIdentifier
-        let savedX = (restoringSavedX && savedXIsForThisScreen)
-            ? UserDefaults.standard.object(forKey: Self.positionKey) as? CGFloat
-            : nil
-        if restoringSavedX, savedXIsForThisScreen,
-           let savedModeRaw = UserDefaults.standard.string(forKey: Self.dockModeKey),
-           let savedMode = DockMode(rawValue: savedModeRaw) {
-            dockMode = savedMode
+        let defaults = UserDefaults.standard
+        let savedDisplayID = defaults.object(forKey: Self.displayIDKey) as? UInt32
+        if restoringSaved, let savedDisplayID, savedDisplayID == screen.displayIdentifier {
+            if let saved = defaults.object(forKey: Self.centerXKey) as? CGFloat {
+                center = saved
+            } else if let origin = defaults.object(forKey: Self.legacyOriginXKey) as? CGFloat {
+                // 1.5 and earlier saved the left edge, always of the face crop.
+                center = origin + Self.faceSize.width / 2
+            }
+            if let savedMode = defaults.string(forKey: Self.dockModeKey).flatMap(DockMode.init) {
+                dockMode = savedMode
+            }
         }
-        let defaultX = screen.frame.midX - currentSize.width / 2
-        let resolved = resolveDock(for: savedX ?? defaultX, on: screen, previousMode: dockMode)
-        dockMode = resolved.mode
-        currentX = resolved.x
-        currentY = resolved.y
-        currentWidth = resolved.width
-        targetX = resolved.x
-        panel.setFrame(NSRect(x: resolved.x, y: resolved.y, width: resolved.width, height: currentSize.height), display: true)
+        dock(near: center, on: screen, animated: false)
     }
 
     /// The screen the panel is actually docked on always wins for in-place
-    /// operations (repositioning, mode toggles, drag/settle) — a mode toggle must
+    /// operations (repositioning, mode toggles, drag/settle): a mode toggle must
     /// never silently re-target onto DeviceCoordinator's "preferred" external
     /// display out from under a deliberate notch dock. `preferredScreen` is only
     /// authoritative via the explicit `setPreferredScreen(_:)` re-dock call.
-    private func resolveScreen() -> NSScreen? {
+    private func currentScreen() -> NSScreen? {
         panel.screen ?? preferredScreen ?? NSScreen.main
     }
 
-    // MARK: - Dock resolution
+    // MARK: - Docking
+
+    private struct Dock {
+        let mode: DockMode
+        let centerX: CGFloat
+        let top: CGFloat
+        let width: CGFloat
+    }
+
+    /// Resolves where the Mirror belongs near `center` and sends it there.
+    private func dock(near center: CGFloat, on screen: NSScreen, animated: Bool) {
+        settle(into: resolveDock(near: center, on: screen), animated: animated)
+    }
+
+    private func settle(into dock: Dock, animated: Bool) {
+        dockMode = dock.mode
+        let trayTarget = isHovering && faceView.cropMode == .eyes ? Self.trayHeight : 0
+        if animated {
+            centerX.aim(at: dock.centerX)
+            top.aim(at: dock.top)
+            width.aim(at: dock.width)
+            height.aim(at: modeSize.height)
+            tray.aim(at: trayTarget)
+            animate()
+        } else {
+            centerX.snap(to: dock.centerX)
+            top.snap(to: dock.top)
+            width.snap(to: dock.width)
+            height.snap(to: modeSize.height)
+            tray.snap(to: trayTarget)
+            finishAnimating()
+        }
+    }
 
     /// Decides whether the window should hug the plain top edge (sliding around the
     /// notch) or tuck directly beneath the notch, based on how close the proposed
-    /// x is to the notch's horizontal span. Applies hysteresis so it doesn't
-    /// flicker between modes right at the boundary. When docking below the notch,
-    /// the width matches the notch's actual physical width for this Mac (reported
-    /// by macOS via auxiliaryTopLeftArea/auxiliaryTopRightArea) instead of the
-    /// Mirror's normal size, so it reads as a native fit regardless of hardware.
-    private func resolveDock(for x: CGFloat, on screen: NSScreen, previousMode: DockMode) -> (mode: DockMode, x: CGFloat, y: CGFloat, width: CGFloat) {
-        let screenFrame = screen.frame
-        let clampedTopEdgeX = clampedTopEdgeX(x, on: screen)
-        let topEdgeResult: (DockMode, CGFloat, CGFloat, CGFloat) = (.topEdge, clampedTopEdgeX, screenFrame.maxY - currentSize.height, currentSize.width)
-
-        guard #available(macOS 12.0, *),
-              let left = screen.auxiliaryTopLeftArea,
-              let right = screen.auxiliaryTopRightArea else {
-            return topEdgeResult
-        }
-
-        let notchCenterX = (left.maxX + right.minX) / 2
-        let notchHalfWidth = (right.minX - left.maxX) / 2
-        let captureMargin: CGFloat = 40
-        let hysteresisBonus: CGFloat = 24
-        let halfWidth = notchHalfWidth + captureMargin + (previousMode == .belowNotch ? hysteresisBonus : 0)
-
-        let proposedCenterX = x + currentSize.width / 2
-        guard abs(proposedCenterX - notchCenterX) <= halfWidth else {
-            return topEdgeResult
-        }
-
-        guard let forced = forcedBelowNotchDock(on: screen) else {
-            return topEdgeResult
-        }
-        return forced
-    }
-
-    /// The below-notch dock geometry regardless of horizontal proximity — used
-    /// both by `resolveDock`'s normal proximity-based resolution and to force a
-    /// notch dock outright when the Mirror is deliberately dragged onto this
-    /// screen. Returns nil if this screen has no notch to dock under.
-    private func forcedBelowNotchDock(on screen: NSScreen) -> (mode: DockMode, x: CGFloat, y: CGFloat, width: CGFloat)? {
-        guard #available(macOS 12.0, *),
-              let left = screen.auxiliaryTopLeftArea,
-              let right = screen.auxiliaryTopRightArea else {
-            return nil
-        }
-        let screenFrame = screen.frame
-        let notchWidth = right.minX - left.maxX
-        let notchBottomY = left.minY
-        let belowNotchX = min(max(left.maxX, screenFrame.minX), screenFrame.maxX - notchWidth)
-        return (.belowNotch, belowNotchX, notchBottomY - currentSize.height + notchOverlap, notchWidth)
-    }
-
-    /// Clamp an x origin so the window sits at the very top of the screen while
-    /// sliding left/right around any notch/camera-housing area.
-    private func clampedTopEdgeX(_ x: CGFloat, on screen: NSScreen) -> CGFloat {
-        let screenFrame = screen.frame
-        var proposed = min(max(x, screenFrame.minX), screenFrame.maxX - currentSize.width)
-
-        if #available(macOS 12.0, *) {
-            let windowRect = NSRect(x: proposed, y: screenFrame.maxY - currentSize.height, width: currentSize.width, height: currentSize.height)
-            if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-                let notchGap = NSRect(x: left.maxX, y: left.minY, width: right.minX - left.maxX, height: left.height)
-                if windowRect.intersects(notchGap) {
-                    let distanceToLeft = abs(windowRect.minX - notchGap.minX)
-                    let distanceToRight = abs(notchGap.maxX - windowRect.maxX)
-                    proposed = distanceToLeft <= distanceToRight ? (notchGap.minX - currentSize.width) : notchGap.maxX
-                    proposed = min(max(proposed, screenFrame.minX), screenFrame.maxX - currentSize.width)
-                }
+    /// center is to the notch's horizontal span. Applies hysteresis so it doesn't
+    /// flicker between modes right at the boundary.
+    private func resolveDock(near center: CGFloat, on screen: NSScreen) -> Dock {
+        if let notch = notchSpan(on: screen), let below = notchDock(on: screen) {
+            let captureMargin: CGFloat = 40
+            let hysteresis: CGFloat = dockMode == .belowNotch ? 24 : 0
+            if abs(center - notch.midX) <= notch.width / 2 + captureMargin + hysteresis {
+                return below
             }
         }
-        return proposed
+        return Dock(
+            mode: .topEdge,
+            centerX: topEdgeCenter(near: center, on: screen),
+            top: screen.frame.maxY,
+            width: modeSize.width
+        )
+    }
+
+    /// The below-notch dock regardless of horizontal proximity. Its width is the
+    /// notch's actual physical width on this Mac, so it reads as a native fit
+    /// whatever the hardware. Nil if this screen has no notch to dock under.
+    private func notchDock(on screen: NSScreen) -> Dock? {
+        guard let notch = notchSpan(on: screen) else { return nil }
+        return Dock(mode: .belowNotch, centerX: notch.midX, top: notch.minY + notchOverlap, width: notch.width)
+    }
+
+    /// The notch in screen coordinates: the gap macOS reports between the two
+    /// usable strips either side of it.
+    private func notchSpan(on screen: NSScreen) -> NSRect? {
+        guard let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else {
+            return nil
+        }
+        return NSRect(x: left.maxX, y: left.minY, width: right.minX - left.maxX, height: left.height)
+    }
+
+    /// Clamps a center so the window sits at the very top of the screen while
+    /// sliding left/right around any notch/camera-housing area.
+    private func topEdgeCenter(near center: CGFloat, on screen: NSScreen) -> CGFloat {
+        let half = modeSize.width / 2
+        var result = clamp(center, halfWidth: half, to: screen)
+        if let notch = notchSpan(on: screen), result + half > notch.minX, result - half < notch.maxX {
+            result = result <= notch.midX ? notch.minX - half : notch.maxX + half
+            result = clamp(result, halfWidth: half, to: screen)
+        }
+        return result
+    }
+
+    private func clamp(_ center: CGFloat, halfWidth: CGFloat, to screen: NSScreen) -> CGFloat {
+        min(max(center, screen.frame.minX + halfWidth), screen.frame.maxX - halfWidth)
     }
 
     // MARK: - Dragging (sticky lag while the mouse moves)
 
     private func beginDrag() {
-        settleTicker?.invalidate()
-        settleTicker = nil
-        targetX = currentX
-        dragStartScreen = screenUnderMouse() ?? resolveScreen()
-
-        dragTicker?.invalidate()
-        dragTicker = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
-            self?.stepDrag()
-        }
-        if let dragTicker {
-            RunLoop.main.add(dragTicker, forMode: .common)
-        }
+        isDragging = true
+        dragOriginX = panel.frame.minX
+        dragGrabWidth = panel.frame.width
+        // The screen it is docked on, not the one under the pointer: a fast flick
+        // can already be on the other display by the first drag event.
+        dragStartScreen = currentScreen()
+        dragScreenID = dragStartScreen?.displayIdentifier
+        width.aim(at: modeSize.width)
+        startTicker()
     }
 
+    /// Follows the mouse freely, clamped only to the screen bounds. We deliberately
+    /// don't steer around the notch here: staying flush against the top means the
+    /// window just visually passes "behind" the cutout. Which dock it lands in is
+    /// decided once, on release.
     private func stepDrag() {
-        guard let screen = screenUnderMouse() ?? resolveScreen() else { return }
-        let screenFrame = screen.frame
-        currentX += (targetX - currentX) * dragFollowFactor
-        // Follow the mouse freely during the drag itself — only clamp to the screen
-        // bounds. We deliberately don't fight the cursor to avoid the notch here;
-        // staying flush against the top (below) means the window just visually
-        // disappears "behind" the notch cutout as it passes underneath. Which dock
-        // (top-edge vs below-notch, and its matching width) is only decided once,
-        // on release, and the width settles in via the spring below.
-        currentX = min(max(currentX, screenFrame.minX), screenFrame.maxX - currentSize.width)
-        currentY = screenFrame.maxY - currentSize.height
-        currentWidth = currentSize.width
-        panel.setFrame(NSRect(x: currentX, y: currentY, width: currentWidth, height: currentSize.height), display: true)
+        guard let screen = screenUnderMouse() ?? currentScreen() else { return }
+        let wanted = clamp(dragOriginX + dragGrabWidth / 2, halfWidth: width.value / 2, to: screen)
+        if screen.displayIdentifier != dragScreenID {
+            // Crossing displays is a jump, not a journey: their top edges can be
+            // at completely different heights.
+            dragScreenID = screen.displayIdentifier
+            centerX.snap(to: wanted)
+            top.snap(to: screen.frame.maxY)
+        } else {
+            centerX.follow(wanted, factor: dragFollowFactor)
+            top.follow(screen.frame.maxY, factor: dragFollowFactor)
+        }
     }
 
     private func endDrag() {
-        dragTicker?.invalidate()
-        dragTicker = nil
-
-        guard let screen = screenUnderMouse() ?? resolveScreen() else { return }
+        isDragging = false
+        guard let screen = screenUnderMouse() ?? currentScreen() else { return }
 
         // Landing on a different screen than the drag started on is a deliberate
-        // "move me here" gesture — force the camera to match, and if it's the
+        // "move me here" gesture: force the camera to match, and if it's the
         // built-in display, force the notch dock outright regardless of exactly
         // where on the screen it was dropped, so the user doesn't have to
         // fine-tune the drop position for the anchor to take.
-        // Compare display IDs, not object identity — AppKit doesn't guarantee
+        // Compare display IDs, not object identity: AppKit doesn't guarantee
         // stable NSScreen instances across calls, and a false mismatch here
         // would silently force a camera switch on an ordinary drag.
         let landedOnNewScreen = dragStartScreen.map { $0.displayIdentifier != screen.displayIdentifier } ?? false
@@ -376,19 +408,19 @@ final class FaceWindow: NSObject {
             onUserRelocatedToScreen?(screen)
         }
 
-        let resolved: (mode: DockMode, x: CGFloat, y: CGFloat, width: CGFloat)
-        if landedOnNewScreen, screen.isBuiltIn, let forced = forcedBelowNotchDock(on: screen) {
-            resolved = forced
+        let dock: Dock
+        if landedOnNewScreen, screen.isBuiltIn, let below = notchDock(on: screen) {
+            dock = below
         } else {
-            resolved = resolveDock(for: currentX, on: screen, previousMode: dockMode)
+            dock = resolveDock(near: centerX.value, on: screen)
         }
-        dockMode = resolved.mode
-        beginSettle(toX: resolved.x, toY: resolved.y, toWidth: resolved.width)
+        settle(into: dock, animated: true)
 
-        UserDefaults.standard.set(resolved.x, forKey: Self.positionKey)
-        UserDefaults.standard.set(dockMode.rawValue, forKey: Self.dockModeKey)
+        let defaults = UserDefaults.standard
+        defaults.set(dock.centerX, forKey: Self.centerXKey)
+        defaults.set(dock.mode.rawValue, forKey: Self.dockModeKey)
         if let displayID = screen.displayIdentifier {
-            UserDefaults.standard.set(displayID, forKey: Self.displayIDKey)
+            defaults.set(displayID, forKey: Self.displayIDKey)
         }
     }
 
@@ -399,54 +431,80 @@ final class FaceWindow: NSObject {
         return NSScreen.screens.first { $0.frame.contains(mouseLocation) }
     }
 
-    // MARK: - Settle (organic spring bounce / ooze once the drag ends)
+    // MARK: - Motion
 
-    private func beginSettle(toX targetX: CGFloat, toY targetY: CGFloat, toWidth targetWidth: CGFloat) {
-        settleTargetX = targetX
-        settleTargetY = targetY
-        settleTargetWidth = targetWidth
-        settleVelocityX = 0
-        settleVelocityY = 0
-        settleVelocityWidth = 0
-
-        settleTicker?.invalidate()
-        settleTicker = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
-            self.stepSettle(timer: timer)
-        }
-        if let settleTicker {
-            RunLoop.main.add(settleTicker, forMode: .common)
+    private func animate() {
+        // A drag in progress already has the ticker running.
+        guard !isDragging else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            centerX.snap(to: centerX.target)
+            top.snap(to: top.target)
+            width.snap(to: width.target)
+            height.snap(to: height.target)
+            tray.snap(to: tray.target)
+            finishAnimating()
+        } else {
+            startTicker()
         }
     }
 
-    private func stepSettle(timer: Timer) {
-        let displacementX = currentX - settleTargetX
-        let forceX = -springStiffness * displacementX - springDamping * settleVelocityX
-        settleVelocityX += forceX * tickInterval
-        currentX += settleVelocityX * tickInterval
-
-        let displacementY = currentY - settleTargetY
-        let forceY = -springStiffness * displacementY - springDamping * settleVelocityY
-        settleVelocityY += forceY * tickInterval
-        currentY += settleVelocityY * tickInterval
-
-        let displacementWidth = currentWidth - settleTargetWidth
-        let forceWidth = -springStiffness * displacementWidth - springDamping * settleVelocityWidth
-        settleVelocityWidth += forceWidth * tickInterval
-        currentWidth += settleVelocityWidth * tickInterval
-
-        panel.setFrame(NSRect(x: currentX, y: currentY, width: currentWidth, height: currentSize.height), display: true)
-
-        let settled = abs(displacementX) < 0.5 && abs(settleVelocityX) < 0.5
-            && abs(displacementY) < 0.5 && abs(settleVelocityY) < 0.5
-            && abs(displacementWidth) < 0.5 && abs(settleVelocityWidth) < 0.5
-        if settled {
-            currentX = settleTargetX
-            currentY = settleTargetY
-            currentWidth = settleTargetWidth
-            panel.setFrame(NSRect(x: currentX, y: currentY, width: currentWidth, height: currentSize.height), display: true)
-            timer.invalidate()
-            settleTicker = nil
+    private func startTicker() {
+        guard ticker == nil else { return }
+        let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.tick()
         }
+        // .common so it keeps running while a menu is open or a button is held.
+        RunLoop.main.add(timer, forMode: .common)
+        ticker = timer
+    }
+
+    private func tick() {
+        let dt = CGFloat(tickInterval)
+        if isDragging {
+            stepDrag()
+        } else {
+            centerX.step(dt)
+            top.step(dt)
+        }
+        width.step(dt)
+        height.step(dt)
+        tray.step(dt)
+
+        let settled = centerX.isSettled && top.isSettled && width.isSettled
+            && height.isSettled && tray.isSettled
+        if settled, !isDragging {
+            centerX.snap(to: centerX.target)
+            top.snap(to: top.target)
+            width.snap(to: width.target)
+            height.snap(to: height.target)
+            tray.snap(to: tray.target)
+            finishAnimating()
+        } else {
+            applyFrame()
+        }
+    }
+
+    private func finishAnimating() {
+        ticker?.invalidate()
+        ticker = nil
+        applyFrame()
+        // The shadow is cached from the content's shape, which has just changed.
+        panel.invalidateShadow()
+    }
+
+    private func applyFrame() {
+        let trayHeight = max(tray.value, 0)
+        let totalHeight = height.value + trayHeight
+        faceView.trayHeight = trayHeight
+        panel.setFrame(
+            NSRect(
+                x: centerX.value - width.value / 2,
+                y: top.value - totalHeight,
+                width: width.value,
+                height: totalHeight
+            ),
+            display: true
+        )
     }
 }

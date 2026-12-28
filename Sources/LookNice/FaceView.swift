@@ -5,13 +5,21 @@ import CoreImage
 final class FaceView: NSView, CameraFrameReceiver {
     private let faceTracker = FaceTracker()
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private let backdropLayer = CALayer()
     private let displayLayer = CALayer()
+    private let edgeLayer = CAShapeLayer()
     private let shapeMask = CAShapeLayer()
     private let bottomCornerRadius: CGFloat = 28
-    private let dockView = MirrorDockView(frame: NSRect(x: 0, y: 0, width: 84, height: 22))
-    private let statusLabel = NSTextField(wrappingLabelWithString: "")
+    private let dockView = MirrorDockView(frame: NSRect(origin: .zero, size: MirrorDockView.size))
+    private let statusView = StatusView(frame: .zero)
 
-    /// Called when a drag begins (mouse down), before any movement.
+    /// Height of the strip below the feed that the eyes-only band grows on hover to
+    /// hold the controls, so they never cover the eyes. The window drives this.
+    var trayHeight: CGFloat = 0 {
+        didSet { if trayHeight != oldValue { needsLayout = true } }
+    }
+
+    /// Called when a drag begins, once the pointer has clearly moved.
     var onDragStart: (() -> Void)?
     /// Called on every drag update with the proposed new x origin (in screen coordinates);
     /// the owner is responsible for clamping it to the top edge / around the notch.
@@ -20,11 +28,19 @@ final class FaceView: NSView, CameraFrameReceiver {
     var onDragEnd: (() -> Void)?
     /// Called when the Face/Eyes crop toggle changes.
     var onCropModeChange: ((CropMode) -> Void)?
+    /// Called when Face/Eyes or Transparent changes, from the bar or the menu.
+    var onAppearanceChange: (() -> Void)?
+    /// Called when the pointer enters or leaves the Mirror.
+    var onHoverChange: ((Bool) -> Void)?
 
     private var dragOriginWindowX: CGFloat = 0
     private var dragOriginMouseScreenX: CGFloat = 0
-    private var currentCropMode: CropMode = .face
-    private var isTransparent = false
+    private var isDragging = false
+    private let dragThreshold: CGFloat = 3
+    private var isHovering = false
+    private(set) var cropMode: CropMode = .face
+    private(set) var isTransparent = false
+    private var feedState: CameraFeedState = .starting
     private var trackingArea: NSTrackingArea?
     private var blurSafetyTimer: Timer?
 
@@ -48,42 +64,48 @@ final class FaceView: NSView, CameraFrameReceiver {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
         layer?.mask = shapeMask
 
-        displayLayer.frame = bounds
+        backdropLayer.backgroundColor = NSColor.black.cgColor
+        layer?.addSublayer(backdropLayer)
+
         displayLayer.contentsGravity = .resizeAspectFill
+        displayLayer.masksToBounds = true
         layer?.addSublayer(displayLayer)
 
+        // A hairline along the sides and bottom keeps the Mirror's edge legible
+        // over dark windows. Nothing along the top, which meets the notch.
+        edgeLayer.fillColor = nil
+        edgeLayer.strokeColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        edgeLayer.lineWidth = 1
+        layer?.addSublayer(edgeLayer)
+
+        addSubview(statusView)
         addSubview(dockView)
         dockView.onFaceTapped = { [weak self] in self?.setCropMode(.face) }
         dockView.onEyesTapped = { [weak self] in self?.setCropMode(.eyes) }
-        dockView.onTransparentTapped = { [weak self] in self?.toggleTransparency() }
+        dockView.onTransparentTapped = { [weak self] in
+            guard let self else { return }
+            self.setTransparent(!self.isTransparent)
+        }
+        dockView.update(cropMode: cropMode, isTransparent: isTransparent)
+        statusView.show(.starting)
 
-        statusLabel.textColor = NSColor.white.withAlphaComponent(0.85)
-        statusLabel.font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        statusLabel.alignment = .center
-        statusLabel.isHidden = true
-        addSubview(statusLabel)
-
-        updateShapeMask()
-        layoutDockView()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("LookNice mirror")
     }
 
-    /// Explains why the feed is dark instead of leaving a silent black box —
-    /// camera permission denied, or frames stopped arriving mid-run.
+    /// Explains why the feed is dark instead of leaving a silent black box:
+    /// still starting, permission denied, or frames stopped arriving mid-run.
     func setFeedState(_ state: CameraFeedState) {
-        switch state {
-        case .running:
-            statusLabel.isHidden = true
-        case .accessDenied:
-            statusLabel.stringValue = "Camera access needed\nSystem Settings → Privacy & Security → Camera"
-            statusLabel.isHidden = false
-        case .stalled:
-            statusLabel.stringValue = "Camera unavailable"
-            statusLabel.isHidden = false
+        feedState = state
+        statusView.show(state)
+        if state != .running {
+            // A frozen last frame would read as a live picture behind the message.
+            withoutAnimation { displayLayer.contents = nil }
         }
-        needsLayout = true
+        applyTransparency()
     }
 
     required init?(coder: NSCoder) {
@@ -92,17 +114,28 @@ final class FaceView: NSView, CameraFrameReceiver {
 
     override func layout() {
         super.layout()
-        displayLayer.frame = bounds
-        updateShapeMask()
+        withoutAnimation {
+            let feedFrame = NSRect(
+                x: 0,
+                y: trayHeight,
+                width: bounds.width,
+                height: max(bounds.height - trayHeight, 0)
+            )
+            backdropLayer.frame = bounds
+            displayLayer.frame = feedFrame
+            statusView.frame = feedFrame
+            updateShape()
+        }
         layoutDockView()
+    }
 
-        let labelSize = statusLabel.sizeThatFits(NSSize(width: bounds.width - 16, height: bounds.height))
-        statusLabel.frame = NSRect(
-            x: 8,
-            y: (bounds.height - labelSize.height) / 2,
-            width: bounds.width - 16,
-            height: labelSize.height
-        )
+    /// Layers animate property changes by default, which would leave the picture
+    /// trailing the window by a quarter second and cross-fade every video frame.
+    private func withoutAnimation(_ changes: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        changes()
+        CATransaction.commit()
     }
 
     // MARK: - Transition blur
@@ -171,12 +204,13 @@ final class FaceView: NSView, CameraFrameReceiver {
     }
 
     private func layoutDockView() {
-        let size = dockView.frame.size
+        // Centred in the tray when there is one, inset over the feed when not.
+        let trayInset = (FaceWindow.trayHeight - MirrorDockView.size.height) / 2
         dockView.frame = NSRect(
-            x: (bounds.width - size.width) / 2,
-            y: 6,
-            width: size.width,
-            height: size.height
+            x: ((bounds.width - MirrorDockView.size.width) / 2).rounded(),
+            y: cropMode == .eyes ? trayInset : 8,
+            width: MirrorDockView.size.width,
+            height: MirrorDockView.size.height
         )
     }
 
@@ -187,51 +221,80 @@ final class FaceView: NSView, CameraFrameReceiver {
         if let trackingArea {
             removeTrackingArea(trackingArea)
         }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
         addTrackingArea(area)
         trackingArea = area
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        dockView.animator().alphaValue = 1
-    }
+    override func mouseEntered(with event: NSEvent) { setHovering(true) }
 
     override func mouseExited(with event: NSEvent) {
-        dockView.animator().alphaValue = 0
+        // The Mirror trails the cursor during a drag, so the pointer slips out of
+        // it constantly; hover is re-checked when the drag ends.
+        if !isDragging { setHovering(false) }
+    }
+
+    private func setHovering(_ hovering: Bool) {
+        guard hovering != isHovering else { return }
+        isHovering = hovering
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = hovering ? 0.18 : 0.12
+            dockView.animator().alphaValue = hovering ? 1 : 0
+        }
+        onHoverChange?(hovering)
     }
 
     // MARK: - Mirror controls
 
-    private func setCropMode(_ mode: CropMode) {
-        guard mode != currentCropMode else { return }
-        currentCropMode = mode
+    func setCropMode(_ mode: CropMode) {
+        guard mode != cropMode else { return }
+        cropMode = mode
         faceTracker.mode = mode
+        dockView.update(cropMode: mode, isTransparent: isTransparent)
+        needsLayout = true
         onCropModeChange?(mode)
+        onAppearanceChange?()
     }
 
-    /// Transparency applies to the feed layers only — not the whole window — so
-    /// the hover-revealed dock (a sibling subview) always renders fully opaque
-    /// and stays usable while the Mirror itself is see-through.
-    private func toggleTransparency() {
-        isTransparent.toggle()
-        let feedOpacity: Float = isTransparent ? 0.35 : 1.0
-        let backgroundAlpha: CGFloat = isTransparent ? 0.2 : 1.0
+    func setTransparent(_ transparent: Bool) {
+        guard transparent != isTransparent else { return }
+        isTransparent = transparent
+        dockView.update(cropMode: cropMode, isTransparent: transparent)
+        applyTransparency()
+        onAppearanceChange?()
+    }
 
+    /// Transparency applies to the feed layers only, not the whole window, so the
+    /// control bar always renders solid and stays usable while the Mirror itself
+    /// is see-through. Messages keep a solid backdrop so they stay readable.
+    private func applyTransparency() {
+        let seeThrough = isTransparent && feedState == .running
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.25)
-        displayLayer.opacity = feedOpacity
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(backgroundAlpha).cgColor
+        displayLayer.opacity = seeThrough ? 0.35 : 1
+        backdropLayer.opacity = seeThrough ? 0.2 : 1
         CATransaction.commit()
     }
 
-    /// Square top corners, rounded bottom corners — reads as flush-mounted against
-    /// the top edge of the screen (or the underside of the notch) rather than floating.
-    private func updateShapeMask() {
-        let rect = bounds
-        let radius = min(bottomCornerRadius, rect.width / 2, rect.height / 2)
+    /// Square top corners, rounded bottom corners: reads as flush-mounted against
+    /// the top edge of the screen (or the underside of the notch), not floating.
+    private func updateShape() {
+        shapeMask.frame = bounds
+        shapeMask.path = outline(inset: 0, closed: true)
+        edgeLayer.frame = bounds
+        edgeLayer.path = outline(inset: 0.5, closed: false)
+    }
+
+    private func outline(inset: CGFloat, closed: Bool) -> CGPath {
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        let radius = max(min(bottomCornerRadius - inset, rect.width / 2, rect.height / 2), 0)
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.move(to: CGPoint(x: rect.maxX, y: bounds.maxY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + radius))
         path.addArc(
             center: CGPoint(x: rect.maxX - radius, y: rect.minY + radius),
@@ -242,9 +305,9 @@ final class FaceView: NSView, CameraFrameReceiver {
             center: CGPoint(x: rect.minX + radius, y: rect.minY + radius),
             radius: radius, startAngle: -.pi / 2, endAngle: .pi, clockwise: true
         )
-        path.closeSubpath()
-        shapeMask.frame = rect
-        shapeMask.path = path
+        path.addLine(to: CGPoint(x: rect.minX, y: bounds.maxY))
+        if closed { path.closeSubpath() }
+        return path
     }
 
     // MARK: - Manual window dragging
@@ -254,19 +317,40 @@ final class FaceView: NSView, CameraFrameReceiver {
     // the app, so we can't reliably detect "drag ended" to snap the window. Instead
     // we drive the window's frame ourselves and snap directly from our own mouseUp.
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         dragOriginWindowX = window?.frame.origin.x ?? 0
         dragOriginMouseScreenX = NSEvent.mouseLocation.x
-        onDragStart?()
     }
 
     override func mouseDragged(with event: NSEvent) {
         let deltaX = NSEvent.mouseLocation.x - dragOriginMouseScreenX
+        if !isDragging {
+            // Without a threshold a plain click would undock the Mirror from the
+            // notch and drop it straight back.
+            guard abs(deltaX) >= dragThreshold else { return }
+            isDragging = true
+            NSCursor.closedHand.push()
+            onDragStart?()
+        }
         onDragMove?(dragOriginWindowX + deltaX)
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
+        NSCursor.pop()
         onDragEnd?()
+        if let frame = window?.frame {
+            setHovering(frame.contains(NSEvent.mouseLocation))
+        }
+    }
+
+    /// Opens below the Mirror rather than at the pointer: the Mirror floats above
+    /// menu level and would cover the menu's first items.
+    override func rightMouseDown(with event: NSEvent) {
+        menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: -6), in: self)
     }
 
     func cameraController(_ controller: CameraController, didOutput sampleBuffer: CMSampleBuffer) {
@@ -302,7 +386,8 @@ final class FaceView: NSView, CameraFrameReceiver {
         guard let cgImage = ciContext.createCGImage(outputImage, from: pixelCrop) else { return }
 
         DispatchQueue.main.async { [weak self] in
-            self?.displayLayer.contents = cgImage
+            guard let self, self.feedState == .running else { return }
+            self.withoutAnimation { self.displayLayer.contents = cgImage }
         }
     }
 }

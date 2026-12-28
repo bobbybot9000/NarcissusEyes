@@ -6,6 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cameraController: CameraController!
     private var deviceCoordinator: DeviceCoordinator!
     private var toggleItem: NSMenuItem!
+    private var faceItem: NSMenuItem!
+    private var eyesItem: NSMenuItem!
+    private var transparentItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         deviceCoordinator = DeviceCoordinator()
@@ -34,7 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: "eyes", accessibilityDescription: "LookNice")
                 ?? NSImage(systemSymbolName: "eye.fill", accessibilityDescription: "LookNice")
         }
-        statusItem.menu = buildMenu()
+        let menu = buildMenu()
+        statusItem.menu = menu
+        faceWindow.contextMenu = menu
 
         cameraController.start()
         faceWindow.showWindow()
@@ -49,28 +54,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        toggleItem = NSMenuItem(title: "Hide Mirror", action: #selector(toggleWindow), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
+        toggleItem = addItem("Hide Mirror", #selector(toggleWindow), to: menu)
+        menu.addItem(.separator())
 
-        let resetItem = NSMenuItem(title: "Reset Position", action: #selector(resetPosition), keyEquivalent: "")
-        resetItem.target = self
-        menu.addItem(resetItem)
+        faceItem = addItem("Full Face", #selector(showFace), symbol: "person.crop.square", to: menu)
+        eyesItem = addItem("Eyes Only", #selector(showEyes), symbol: "eyes", to: menu)
+        transparentItem = addItem("Transparent", #selector(toggleTransparent), symbol: "circle.lefthalf.filled", to: menu)
+        menu.addItem(.separator())
 
-        menu.addItem(NSMenuItem.separator())
+        addItem("Reset Position", #selector(resetPosition), to: menu)
+        menu.addItem(.separator())
 
-        let aboutItem = NSMenuItem(title: "About LookNice", action: #selector(showAbout), keyEquivalent: "")
-        aboutItem.target = self
-        menu.addItem(aboutItem)
-
-        let quitItem = NSMenuItem(title: "Quit LookNice", action: #selector(quit), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        addItem("About LookNice", #selector(showAbout), to: menu)
+        addItem("Quit LookNice", #selector(quit), key: "q", to: menu)
         return menu
+    }
+
+    @discardableResult
+    private func addItem(
+        _ title: String, _ action: Selector, symbol: String? = nil, key: String = "", to menu: NSMenu
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        item.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        menu.addItem(item)
+        return item
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         toggleItem.title = faceWindow.isMirrorVisible ? "Hide Mirror" : "Show Mirror"
+        faceItem.state = faceWindow.cropMode == .face ? .on : .off
+        eyesItem.state = faceWindow.cropMode == .eyes ? .on : .off
+        transparentItem.state = faceWindow.isTransparent ? .on : .off
+    }
+
+    /// Choosing a look while the Mirror is hidden means "show me that".
+    private func ensureVisible() {
+        if !faceWindow.isMirrorVisible { toggleWindow() }
+    }
+
+    @objc private func showFace() {
+        ensureVisible()
+        faceWindow.cropMode = .face
+    }
+
+    @objc private func showEyes() {
+        ensureVisible()
+        faceWindow.cropMode = .eyes
+    }
+
+    @objc private func toggleTransparent() {
+        ensureVisible()
+        faceWindow.isTransparent.toggle()
     }
 
     @objc private func toggleWindow() {
@@ -84,6 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             faceWindow.showWindow()
             faceWindow.beginTransitionBlur()
         }
+        // A dimmed icon says at a glance that the camera is off.
+        statusItem.button?.appearsDisabled = !faceWindow.isMirrorVisible
     }
 
     @objc private func resetPosition() {

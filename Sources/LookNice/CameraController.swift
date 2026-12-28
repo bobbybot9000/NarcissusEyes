@@ -7,6 +7,8 @@ protocol CameraFrameReceiver: AnyObject {
 
 /// Why the feed has no frames, so the UI can explain instead of showing black.
 enum CameraFeedState {
+    /// Session asked to run (or the permission prompt is up); no frame yet.
+    case starting
     case running
     /// Permission denied or restricted (parental controls / MDM).
     case accessDenied
@@ -31,7 +33,7 @@ final class CameraController: NSObject {
     private let stateLock = NSLock()
     private var lastFrameTime: CFAbsoluteTime = 0
     private var shouldBeRunning = false
-    private var reportedState: CameraFeedState = .running
+    private var reportedState: CameraFeedState = .starting
     private var stallWatchdog: Timer?
     private let stallThreshold: CFAbsoluteTime = 3.0
 
@@ -120,7 +122,8 @@ final class CameraController: NSObject {
         DispatchQueue.main.async { [weak self] in
             self?.startStallWatchdog()
         }
-        reportFeedState(.running)
+        // .running is only ever reported by an actual frame arriving.
+        reportFeedState(.starting)
     }
 
     func stop() {
@@ -166,8 +169,8 @@ final class CameraController: NSObject {
         let sinceLastFrame = CFAbsoluteTimeGetCurrent() - lastFrameTime
         stateLock.unlock()
 
-        guard running else { return }
-        reportFeedState(sinceLastFrame > stallThreshold ? .stalled : .running)
+        guard running, sinceLastFrame > stallThreshold else { return }
+        reportFeedState(.stalled)
     }
 
     private func reportFeedState(_ state: CameraFeedState) {
@@ -187,9 +190,9 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         stateLock.lock()
         lastFrameTime = CFAbsoluteTimeGetCurrent()
-        let wasStalled = reportedState == .stalled
+        let isFirstFrame = reportedState != .running && shouldBeRunning
         stateLock.unlock()
-        if wasStalled {
+        if isFirstFrame {
             reportFeedState(.running)
         }
         frameReceiver?.cameraController(self, didOutput: sampleBuffer)
