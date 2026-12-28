@@ -20,7 +20,7 @@ Backup subtitle if review objects to the joke: `A mirror under your webcam`
 
 ## Pricing and availability
 
-- Price: **USD 0.99** (the lowest paid price point; other storefronts follow automatically)
+- Price: **USD 4.99**, one-time (other storefronts follow automatically)
 - Availability: all countries, or all except the EU — see the DSA note in the checklist
 - Requires the Paid Apps agreement, tax forms and a bank account to be active first
 
