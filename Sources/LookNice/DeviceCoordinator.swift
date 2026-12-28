@@ -15,6 +15,28 @@ final class DeviceCoordinator {
     private var lastScreenID: CGDirectDisplayID?
     private var pendingResolve: DispatchWorkItem?
 
+    private static let cameraIDKey = "looknice.cameraID"
+    private static let cameraNameKey = "looknice.cameraName"
+
+    /// The camera the user picked by hand, or nil to choose automatically. Kept
+    /// while that camera is unplugged, so it is used again when it comes back.
+    var pickedCameraID: String? { UserDefaults.standard.string(forKey: Self.cameraIDKey) }
+    var pickedCameraName: String? { UserDefaults.standard.string(forKey: Self.cameraNameKey) }
+
+    var cameras: [AVCaptureDevice] { discoverCameras() }
+
+    func pickCamera(_ device: AVCaptureDevice?) {
+        let defaults = UserDefaults.standard
+        if let device {
+            defaults.set(device.uniqueID, forKey: Self.cameraIDKey)
+            defaults.set(device.localizedName, forKey: Self.cameraNameKey)
+        } else {
+            defaults.removeObject(forKey: Self.cameraIDKey)
+            defaults.removeObject(forKey: Self.cameraNameKey)
+        }
+        resolveCamera()
+    }
+
     /// A dock unplug/replug enumerates several sub-peripherals (camera, display,
     /// etc.) as separate near-simultaneous notifications. Debouncing collapses
     /// that whole burst into a single settle instead of resolving repeatedly
@@ -57,13 +79,26 @@ final class DeviceCoordinator {
     // MARK: - Camera
 
     private func resolveCamera() {
-        guard let device = preferredCamera(), device.uniqueID != lastCameraID else { return }
+        guard let device = preferredCamera() else {
+            // Forget it, so plugging the same camera back in counts as a change.
+            lastCameraID = nil
+            return
+        }
+        guard device.uniqueID != lastCameraID else { return }
         lastCameraID = device.uniqueID
         onCameraChange?(device)
     }
 
     private func preferredCamera() -> AVCaptureDevice? {
         let devices = discoverCameras()
+        if let picked = devices.first(where: { $0.uniqueID == pickedCameraID }) {
+            return picked
+        }
+        return automaticCamera(from: devices)
+    }
+
+    /// What Automatic would use right now.
+    func automaticCamera(from devices: [AVCaptureDevice]) -> AVCaptureDevice? {
         if let external = devices.first(where: { $0.deviceType != .builtInWideAngleCamera }) {
             return external
         }
@@ -111,6 +146,8 @@ final class DeviceCoordinator {
         lastScreenID = screen.displayIdentifier
 
         let devices = discoverCameras()
+        // A camera picked by hand stays picked wherever the Mirror goes.
+        guard !devices.contains(where: { $0.uniqueID == pickedCameraID }) else { return }
         let device = screen.isBuiltIn
             ? devices.first(where: { $0.deviceType == .builtInWideAngleCamera })
             : (devices.first(where: { $0.deviceType != .builtInWideAngleCamera }) ?? devices.first)

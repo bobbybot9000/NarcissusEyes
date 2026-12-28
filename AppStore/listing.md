@@ -46,7 +46,10 @@ Backup subtitle if review objects to the joke: `A mirror under your webcam`
 > Fade the mirror down and read straight through it.
 >
 > KNOWS YOUR SETUP
-> Plug in an external display or webcam and LookNice moves to it. Unplug and it comes home.
+> Plug in an external display or webcam and LookNice moves to it. Unplug and it comes home. Or pick a camera yourself.
+>
+> ONE SHORTCUT AWAY
+> Show or hide the mirror from any app with Control-Command-M, or any shortcut you like.
 >
 > STAYS OUT OF YOUR CALLS
 > The mirror is excluded from screen sharing and screen recording. You see it. Nobody else ever does.
@@ -88,11 +91,13 @@ Already answered in the binary (`ITSAppUsesNonExemptEncryption = NO`). No questi
 
 > LookNice is a menu bar utility, so it has no Dock icon and no main window. After launch, look for the eyes icon in the menu bar.
 >
-> On first launch it asks for camera access, which is its only permission. Once allowed, a small mirror of the camera appears at the top centre of the screen (directly under the notch on notched MacBooks). A Mac with a camera is needed to see it work.
+> On first launch a welcome window explains the app. Its Continue button leads to the macOS camera prompt, which is the only permission the app asks for. Once allowed, a small mirror of the camera appears at the top centre of the screen (directly under the notch on notched MacBooks). A Mac with a camera is needed to see it work.
 >
 > Hover over the mirror to show three controls: full face, eyes only, and transparent. The mirror can be dragged along the top edge of the screen.
 >
 > The mirror window is deliberately excluded from screenshots and screen sharing (NSWindow.sharingType = .none), so that it never appears in the user's video calls. This means it will not appear in screenshots or recordings taken during review; that is the intended behaviour, not a bug.
+>
+> Control-Command-M shows or hides the mirror from any app. It is registered with the system hot key API (RegisterEventHotKey), so it needs no Accessibility or Input Monitoring permission. It can be changed under Menu bar icon > Keyboard Shortcut.
 >
 > Menu bar icon > Hide Mirror stops the camera. Menu bar icon > Quit LookNice quits.
 >

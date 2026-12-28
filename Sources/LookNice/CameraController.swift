@@ -22,6 +22,8 @@ final class CameraController: NSObject {
     private let videoOutputQueue = DispatchQueue(label: "looknice.camera.output")
     private let videoOutput = AVCaptureVideoDataOutput()
     private var currentInput: AVCaptureDeviceInput?
+    /// Chosen before the camera was allowed, to be opened once it is.
+    private var pendingDevice: AVCaptureDevice?
 
     weak var frameReceiver: CameraFrameReceiver?
 
@@ -63,11 +65,20 @@ final class CameraController: NSObject {
     /// Swaps the active capture device without tearing down the session, so it can
     /// be called live when a preferred camera connects/disconnects.
     func reconfigure(device: AVCaptureDevice) {
-        guard device.uniqueID != currentInput?.device.uniqueID else { return }
+        // A camera unplugged and plugged back in keeps its ID, but the old input
+        // is dead and has to be replaced.
+        if let current = currentInput?.device, current.uniqueID == device.uniqueID, current.isConnected { return }
         setInput(device: device)
     }
 
     private func setInput(device: AVCaptureDevice) {
+        // Merely creating an input makes macOS show the permission prompt, which
+        // would jump in front of the welcome screen's explanation of it.
+        guard Self.isAllowed else {
+            pendingDevice = device
+            return
+        }
+        pendingDevice = nil
         guard let newInput = try? AVCaptureDeviceInput(device: device) else { return }
 
         session.beginConfiguration()
@@ -93,21 +104,26 @@ final class CameraController: NSObject {
         session.commitConfiguration()
     }
 
-    func start() {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            startSession()
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                if granted {
-                    self?.startSession()
-                } else {
-                    self?.reportFeedState(.accessDenied)
-                }
-            }
-        default:
-            reportFeedState(.accessDenied)
+    /// Nobody has been asked for the camera yet.
+    static var needsPermission: Bool { AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined }
+    static var isAllowed: Bool { AVCaptureDevice.authorizationStatus(for: .video) == .authorized }
+
+    /// Shows the macOS camera prompt. The answer comes back on the main queue.
+    static func requestAccess(_ completion: @escaping (Bool) -> Void) {
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            DispatchQueue.main.async { completion(granted) }
         }
+    }
+
+    func start() {
+        guard Self.isAllowed else {
+            reportFeedState(.accessDenied)
+            return
+        }
+        if let pendingDevice {
+            setInput(device: pendingDevice)
+        }
+        startSession()
     }
 
     private func startSession() {

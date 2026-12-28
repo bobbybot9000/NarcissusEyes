@@ -110,8 +110,7 @@ final class StatusView: NSView {
     }
 
     @objc private func openCameraSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") else { return }
-        NSWorkspace.shared.open(url)
+        SystemSettings.openCameraPrivacy()
     }
 }
 

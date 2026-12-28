@@ -40,7 +40,7 @@ final class FaceWindow: NSObject {
     private var centerX = SpringAxis(0, damping: 24)
     private var top = SpringAxis(0, damping: 24)
     private var width = SpringAxis(FaceWindow.faceSize.width, damping: 28)
-    private var height = SpringAxis(FaceWindow.faceSize.height, damping: 28)
+    private var height = SpringAxis(0, damping: 28)
     private var tray = SpringAxis(0, damping: 32)
 
     private var ticker: Timer?
@@ -62,6 +62,12 @@ final class FaceWindow: NSObject {
 
     private var modeSize: NSSize {
         faceView.cropMode == .face ? Self.faceSize : Self.eyesSize
+    }
+
+    private var targetHeight: CGFloat { isMirrorVisible ? modeSize.height : 0 }
+
+    private var targetTray: CGFloat {
+        isMirrorVisible && isHovering && faceView.cropMode == .eyes ? Self.trayHeight : 0
     }
 
     init(cameraController: CameraController) {
@@ -150,7 +156,8 @@ final class FaceWindow: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    var isMirrorVisible: Bool { panel.isVisible }
+    /// What was last asked for: false as soon as the Mirror starts retracting.
+    private(set) var isMirrorVisible = false
 
     var cropMode: CropMode {
         get { faceView.cropMode }
@@ -168,12 +175,23 @@ final class FaceWindow: NSObject {
         set { faceView.menu = newValue }
     }
 
+    /// Grows out of the notch, or the top of the screen.
     func showWindow() {
+        guard !isMirrorVisible else { return }
+        isMirrorVisible = true
+        height.aim(at: targetHeight)
         panel.orderFrontRegardless()
+        animate()
     }
 
+    /// Slips back up the same way; `finishAnimating()` then takes it off screen.
     func hideWindow() {
-        panel.orderOut(nil)
+        guard isMirrorVisible else { return }
+        isMirrorVisible = false
+        faceView.endHover()
+        height.aim(at: 0)
+        tray.aim(at: 0)
+        animate()
     }
 
     /// Forwards camera feed availability (denied/stalled/running) to the view so
@@ -224,7 +242,7 @@ final class FaceWindow: NSObject {
     }
 
     private func updateTray() {
-        tray.aim(at: isHovering && faceView.cropMode == .eyes ? Self.trayHeight : 0)
+        tray.aim(at: targetTray)
         animate()
     }
 
@@ -287,20 +305,19 @@ final class FaceWindow: NSObject {
 
     private func settle(into dock: Dock, animated: Bool) {
         dockMode = dock.mode
-        let trayTarget = isHovering && faceView.cropMode == .eyes ? Self.trayHeight : 0
         if animated {
             centerX.aim(at: dock.centerX)
             top.aim(at: dock.top)
             width.aim(at: dock.width)
-            height.aim(at: modeSize.height)
-            tray.aim(at: trayTarget)
+            height.aim(at: targetHeight)
+            tray.aim(at: targetTray)
             animate()
         } else {
             centerX.snap(to: dock.centerX)
             top.snap(to: dock.top)
             width.snap(to: dock.width)
-            height.snap(to: modeSize.height)
-            tray.snap(to: trayTarget)
+            height.snap(to: targetHeight)
+            tray.snap(to: targetTray)
             finishAnimating()
         }
     }
@@ -489,13 +506,14 @@ final class FaceWindow: NSObject {
         ticker?.invalidate()
         ticker = nil
         applyFrame()
+        if !isMirrorVisible { panel.orderOut(nil) }
         // The shadow is cached from the content's shape, which has just changed.
         panel.invalidateShadow()
     }
 
     private func applyFrame() {
         let trayHeight = max(tray.value, 0)
-        let totalHeight = height.value + trayHeight
+        let totalHeight = max(height.value, 1) + trayHeight
         faceView.trayHeight = trayHeight
         panel.setFrame(
             NSRect(

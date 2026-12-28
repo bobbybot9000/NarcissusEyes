@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
@@ -10,10 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var eyesItem: NSMenuItem!
     private var transparentItem: NSMenuItem!
 
+    private var cameraMenu: NSMenu!
+    private var globalShortcut: GlobalShortcut!
+    private var welcomeWindow: WelcomeWindow?
+    private var shortcutWindow: ShortcutWindow?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         deviceCoordinator = DeviceCoordinator()
         cameraController = CameraController()
         faceWindow = FaceWindow(cameraController: cameraController)
+        globalShortcut = GlobalShortcut()
+        globalShortcut.onPress = { [weak self] in self?.toggleWindow() }
 
         deviceCoordinator.onCameraChange = { [weak self] device in
             self?.cameraController.reconfigure(device: device)
@@ -41,8 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         faceWindow.contextMenu = menu
 
-        cameraController.start()
-        faceWindow.showWindow()
+        setMirrorVisible(true)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -62,9 +69,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         transparentItem = addItem("Transparent", #selector(toggleTransparent), symbol: "circle.lefthalf.filled", to: menu)
         menu.addItem(.separator())
 
+        cameraMenu = NSMenu()
+        let cameraItem = NSMenuItem(title: "Camera", action: nil, keyEquivalent: "")
+        cameraItem.submenu = cameraMenu
+        menu.addItem(cameraItem)
         addItem("Reset Position", #selector(resetPosition), to: menu)
         menu.addItem(.separator())
 
+        addItem("Keyboard Shortcut\u{2026}", #selector(showShortcutWindow), to: menu)
         addItem("About LookNice", #selector(showAbout), to: menu)
         addItem("Quit LookNice", #selector(quit), key: "q", to: menu)
         return menu
@@ -86,11 +98,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         faceItem.state = faceWindow.cropMode == .face ? .on : .off
         eyesItem.state = faceWindow.cropMode == .eyes ? .on : .off
         transparentItem.state = faceWindow.isTransparent ? .on : .off
+
+        // Shown beside the item, where people look for shortcuts.
+        let shortcut = globalShortcut.shortcut
+        let key = shortcut?.keyName ?? ""
+        toggleItem.keyEquivalent = key == "Space" ? " " : key.lowercased()
+        toggleItem.keyEquivalentModifierMask = shortcut?.modifiers ?? []
+
+        rebuildCameraMenu()
+    }
+
+    /// Automatic, then every connected camera, then the picked one if it is
+    /// currently unplugged, so the choice never silently disappears.
+    private func rebuildCameraMenu() {
+        cameraMenu.removeAllItems()
+        let cameras = deviceCoordinator.cameras
+        let pickedID = deviceCoordinator.pickedCameraID
+
+        let automatic = addItem("Automatic", #selector(pickCamera(_:)), to: cameraMenu)
+        if let name = deviceCoordinator.automaticCamera(from: cameras)?.localizedName {
+            automatic.title = "Automatic (\(name))"
+        }
+        automatic.state = pickedID == nil ? .on : .off
+        cameraMenu.addItem(.separator())
+
+        for camera in cameras {
+            let item = addItem(camera.localizedName, #selector(pickCamera(_:)), to: cameraMenu)
+            item.representedObject = camera
+            item.state = camera.uniqueID == pickedID ? .on : .off
+        }
+        if cameras.isEmpty {
+            cameraMenu.addItem(NSMenuItem(title: "No Cameras Found", action: nil, keyEquivalent: ""))
+        }
+        if let pickedID, !cameras.contains(where: { $0.uniqueID == pickedID }) {
+            let name = deviceCoordinator.pickedCameraName ?? "Chosen Camera"
+            let item = NSMenuItem(title: "\(name) (Not Connected)", action: nil, keyEquivalent: "")
+            item.state = .on
+            cameraMenu.addItem(item)
+        }
+    }
+
+    @objc private func pickCamera(_ sender: NSMenuItem) {
+        deviceCoordinator.pickCamera(sender.representedObject as? AVCaptureDevice)
+    }
+
+    @objc private func showShortcutWindow() {
+        let window = shortcutWindow ?? ShortcutWindow(globalShortcut: globalShortcut)
+        shortcutWindow = window
+        window.show()
+    }
+
+    private func showWelcome() {
+        if welcomeWindow == nil {
+            let welcome = WelcomeWindow(globalShortcut: globalShortcut)
+            welcome.requestCamera = CameraController.requestAccess
+            welcome.isCameraAllowed = { CameraController.isAllowed }
+            welcome.onFinished = { [weak self] in
+                // Allowed or not, the Mirror appears: it explains itself either way.
+                self?.startMirror()
+            }
+            welcomeWindow = welcome
+        }
+        welcomeWindow?.show()
     }
 
     /// Choosing a look while the Mirror is hidden means "show me that".
     private func ensureVisible() {
-        if !faceWindow.isMirrorVisible { toggleWindow() }
+        if !faceWindow.isMirrorVisible { setMirrorVisible(true) }
     }
 
     @objc private func showFace() {
@@ -109,17 +183,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleWindow() {
-        // Stop the capture session while hidden: no camera indicator light and no
-        // CPU spent detecting/rendering frames nobody can see.
-        if faceWindow.isMirrorVisible {
-            faceWindow.hideWindow()
+        setMirrorVisible(!faceWindow.isMirrorVisible)
+    }
+
+    private func setMirrorVisible(_ visible: Bool) {
+        if !visible {
+            // Stop the capture session while hidden: no camera indicator light and
+            // no CPU spent detecting/rendering frames nobody can see.
             cameraController.stop()
+            faceWindow.hideWindow()
+        } else if CameraController.needsPermission {
+            // However the Mirror is summoned, explain before macOS asks.
+            showWelcome()
         } else {
-            cameraController.start()
-            faceWindow.showWindow()
-            faceWindow.beginTransitionBlur()
+            startMirror()
         }
-        // A dimmed icon says at a glance that the camera is off.
+        updateStatusIcon()
+    }
+
+    private func startMirror() {
+        cameraController.start()
+        faceWindow.showWindow()
+        faceWindow.beginTransitionBlur()
+        updateStatusIcon()
+    }
+
+    /// A dimmed icon says at a glance that the camera is off.
+    private func updateStatusIcon() {
         statusItem.button?.appearsDisabled = !faceWindow.isMirrorVisible
     }
 

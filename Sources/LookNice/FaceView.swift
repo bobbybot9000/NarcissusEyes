@@ -239,6 +239,9 @@ final class FaceView: NSView, CameraFrameReceiver {
         if !isDragging { setHovering(false) }
     }
 
+    /// The Mirror is going away, so no exit event may ever arrive.
+    func endHover() { setHovering(false) }
+
     private func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
