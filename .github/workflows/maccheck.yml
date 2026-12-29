@@ -30,6 +30,7 @@ jobs:
           for f in Sources/LookNice/*.swift; do b=$(basename $f); [ $b = main.swift ] && continue; sed -E 's/private\(set\) //; s/^( *)private /\1/; s/^private //' $f > src/$b; done
           swiftc -swift-version 5 src/*.swift Tools/maccheck/main.swift -o drive 2> e.txt || { grep error: e.txt | head -8 | sed 's/^/::error title=compile::/'; exit 1; }
           ./drive
-      - uses: actions/upload-artifact@v4
+      - name: Pictures
         if: always()
-        with: { name: shots, path: shots }
+        run: |
+          cd shots; for f in *.png; do sips -Z 1024 -s format jpeg -s formatOptions 72 $f --out ${f%.png}.jpg >/dev/null; echo "IMG ${f%.png}"; base64 -b 4000 -i ${f%.png}.jpg | sed 's/^/B64 /'; done
