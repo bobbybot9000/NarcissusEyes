@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ScreenCaptureKit
 setvbuf(stdout, nil, _IONBF, 0)
 var fails = 0
 func ok(_ n: String, _ c: Bool, _ d: String = "") {
@@ -44,7 +45,7 @@ let sw = ShortcutWindow(globalShortcut: gs); sw.show(); spin(0.6); shot("shortcu
 
 // The mirror itself, on real windows
 let cam = CameraController(); let f = FaceWindow(cameraController: cam); let s = NSScreen.main!
-f.showWindow(); spin(1.5)
+f.panel.sharingType = .readOnly; f.showWindow(); spin(1.5)
 ok("mirror docks top centre", abs(f.panel.frame.maxY - s.frame.maxY) < 0.5 && abs(f.panel.frame.midX - s.frame.midX) < 0.5 && f.panel.frame.size == NSSize(width: 140, height: 140), "\(f.panel.frame)")
 f.setFeedState(.starting); f.faceView.setHovering(true); spin(0.6); shot("mirror-starting")
 f.setFeedState(.accessDenied); f.faceView.setHovering(false); spin(0.6); shot("mirror-denied")
@@ -71,5 +72,23 @@ func pixel(_ n: String) -> NSColor? {
     return r.colorAt(x: r.pixelsWide / 2 + 30, y: 60)?.usingColorSpace(.sRGB)
 }
 info("share pixel, allowed: \(String(describing: pixel("share-allowed"))) hidden: \(String(describing: pixel("share-hidden")))")
+// The same question through ScreenCaptureKit, which call apps use
+func sck(_ sharing: NSWindow.SharingType) -> String {
+    f.panel.sharingType = sharing; spin(0.6)
+    var out: String?
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { c, e in
+        guard let c, let d = c.displays.first else { out = "no access: \(String(describing: e))"; return }
+        let conf = SCStreamConfiguration(); conf.width = d.width; conf.height = d.height
+        SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: d, excludingWindows: []), configuration: conf) { i, e in
+            guard let i else { out = "failed: \(String(describing: e))"; return }
+            let r = NSBitmapImageRep(cgImage: i); let col = r.colorAt(x: r.pixelsWide / 2 + 30, y: 60)!.usingColorSpace(.sRGB)!
+            try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "shots/sck-\(sharing == .none ? "hidden" : "allowed").png"))
+            out = String(format: "rgb %.2f %.2f %.2f", col.redComponent, col.greenComponent, col.blueComponent)
+        }
+    }
+    let end = Date().addingTimeInterval(8); while out == nil && Date() < end { spin(0.1) }
+    return out ?? "timed out"
+}
+info("SCK allowed: \(sck(.readOnly))"); info("SCK hidden: \(sck(.none))")
 print(fails == 0 ? "::notice title=RESULT::ALL PASS" : "::error title=RESULT::\(fails) failed")
 exit(fails == 0 ? 0 : 1)

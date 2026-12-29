@@ -139,7 +139,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             views = [
                 heading("There you are"),
                 body("Your mirror is at the top of the screen."),
-                tip("cursorarrow.motionlines", "Point at it to switch between full face, eyes only and transparent."),
+                tip("cursorarrow.motionlines", "Point at it for full face, eyes only or transparent."),
                 tip("arrow.left.and.right", "Drag it along the top edge to line it up with your camera."),
                 tip("menubar.rectangle", "Everything else is under the eyes in your menu bar."),
                 tip("keyboard", "Show or hide it from any app:", accessory: recorder)
@@ -148,7 +148,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             button.title = "Open Settings"
             views = [
                 heading("LookNice needs your camera"),
-                body("Without it there is nothing to show. Turn LookNice on under Privacy & Security, Camera. macOS may ask you to reopen the app.")
+                body("Without it there is nothing to show. Turn on LookNice in Settings, then reopen the app if macOS asks you to.")
             ]
         }
 

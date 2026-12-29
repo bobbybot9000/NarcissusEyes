@@ -3,7 +3,8 @@ on: { push: { branches: ["claude/dazzling-davinci-149q5x"] } }
 permissions: { contents: read }
 jobs:
   mac:
-    runs-on: macos-15
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +29,7 @@ jobs:
         run: |
           mkdir -p src shots
           for f in Sources/LookNice/*.swift; do b=$(basename $f); [ $b = main.swift ] && continue; sed -E 's/private\(set\) //; s/^( *)private /\1/; s/^private //' $f > src/$b; done
-          swiftc -swift-version 5 src/*.swift Tools/maccheck/main.swift -o drive 2> e.txt || { grep error: e.txt | head -8 | sed 's/^/::error title=compile::/'; exit 1; }
+          swiftc -target arm64-apple-macosx14.0 -swift-version 5 src/*.swift Tools/maccheck/main.swift -o drive 2> e.txt || { grep error: e.txt | head -8 | sed 's/^/::error title=compile::/'; exit 1; }
           ./drive
       - name: Pictures
         if: always()
