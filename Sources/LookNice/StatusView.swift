@@ -72,7 +72,6 @@ final class StatusView: NSView {
         case .accessDenied:
             setIcon("video.slash")
             title.stringValue = "Camera is off"
-            button.setLabel("Open Settings")
         case .stalled:
             setIcon("video.slash")
             title.stringValue = "No picture"
@@ -97,6 +96,8 @@ final class StatusView: NSView {
         icon.isHidden = isStarting || (compact && hasAction)
         detail.isHidden = compact || !hasDetail
         button.isHidden = !hasAction
+        // Under a notch the band is only about 185 points wide.
+        button.setLabel(compact ? "Settings" : "Open Settings")
     }
 
     /// Only the button takes clicks; everywhere else still drags the Mirror.

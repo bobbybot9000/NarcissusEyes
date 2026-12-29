@@ -4,7 +4,7 @@ import AppKit
 /// then a Transparent toggle. The active choices are filled in, so the bar
 /// always says what state the Mirror is in as well as how to change it.
 final class MirrorDockView: NSView {
-    static let size = NSSize(width: 101, height: 30)
+    static let size = NSSize(width: 94, height: 30)
 
     var onFaceTapped: (() -> Void)?
     var onEyesTapped: (() -> Void)?
