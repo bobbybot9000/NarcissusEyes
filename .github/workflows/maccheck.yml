@@ -1,0 +1,35 @@
+name: maccheck
+on: { push: { branches: ["claude/dazzling-davinci-149q5x"] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint plists
+        run: plutil -lint LookNice.xcodeproj/project.pbxproj Sources/LookNice/Info.plist LookNice.entitlements
+      - name: Universal build
+        run: |
+          ./build_app.sh 2>&1 | tee b.txt; test ${PIPESTATUS[0]} = 0
+          grep -E "(error|warning):" b.txt | sort -u | head -8 | sed 's/^/::warning title=build::/' || true
+      - name: Xcode project build
+        if: always()
+        run: |
+          xcodebuild -project LookNice.xcodeproj -scheme LookNice -configuration Release -destination 'generic/platform=macOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > x.txt 2>&1; r=$?
+          grep -E "error:|BUILD" x.txt | sort -u | head -8 | sed 's/^/::notice title=xcode::/'; exit $r
+      - name: Launch the app
+        if: always()
+        run: |
+          open LookNice.app; sleep 6; pgrep -x LookNice && echo "::notice title=launch::still running after 6s"
+          mkdir -p shots; screencapture -x shots/app-first-launch.png; pkill -x LookNice
+      - name: Drive the real UI
+        if: always()
+        run: |
+          mkdir -p src shots
+          for f in Sources/LookNice/*.swift; do b=$(basename $f); [ $b = main.swift ] && continue; sed -E 's/private\(set\) //; s/^( *)private /\1/; s/^private //' $f > src/$b; done
+          swiftc -swift-version 5 src/*.swift Tools/maccheck/main.swift -o drive 2> e.txt || { grep error: e.txt | head -8 | sed 's/^/::error title=compile::/'; exit 1; }
+          ./drive
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
